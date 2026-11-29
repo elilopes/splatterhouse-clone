@@ -81,7 +81,7 @@ const initialPickups: PickupState[] = [
 ];
 
 type WorldControls = {
-  horizontal:number; depth:number; attack:boolean; grab:boolean; jump:boolean; pickup:boolean; slide:boolean; sweep:boolean; superJump:boolean; escorrao:boolean; headKick:boolean;
+  horizontal:number; depth:number; attack:boolean; grab:boolean; jump:boolean; crouch:boolean; pickup:boolean; slide:boolean; sweep:boolean; superJump:boolean; escorrao:boolean; headKick:boolean;
 };
 type TpsAimInput = { yawDelta:number; pitchDelta:number; ads:boolean; reload:boolean };
 type WorldProps = Omit<Props, "graphicsQuality"> & {
@@ -93,6 +93,7 @@ type WorldProps = Omit<Props, "graphicsQuality"> & {
   onRickVisible:()=>void;
   onStageLoading:()=>void;
   spendEnergy:(amount:number)=>boolean;
+  onHeldThrowableChange:(kind:ThrowableKind|null)=>void;
 };
 type PipeAttackStyle = "bat" | "overhead";
 type PipeCombo = { steps:PipeAttackStyle[]; elapsed:number; stepIndex:number; hit:boolean };
@@ -494,7 +495,7 @@ function WeaponModel({ id }: {id:WeaponId}) {
   </group>;
 }
 
-function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy}:WorldProps) {
+function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange}:WorldProps) {
   const { camera, set, size } = useThree();
   const orthoCamRef=useRef<THREE.OrthographicCamera|null>(null);
   const perspCamRef=useMemo(()=>new THREE.PerspectiveCamera(56,16/9,0.1,140),[]);
@@ -529,9 +530,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const throwableItems=useRef<ThrowableItem[]>([]);
   const droppedEnemyParts=useRef(new Set<number>());
   const heldThrowable=useRef<number|null>(null);
-  const [heldThrowableKind,setHeldThrowableKind]=useState<ThrowableKind|null>(null);
+  const setHeldThrowableKind=onHeldThrowableChange;
   const objectAction=useRef<{kind:"pickup"|"throw";elapsed:number;itemId:number;attached:boolean;released:boolean}|null>(null);
-  const motion=useRef<RickMotion>({moving:false,attackTime:0,attackStyle:null,attackProgress:0,grabTime:0,jumpHeight:0,weapon:null,slideTime:0,specialMove:null,actionProgress:0,superJumpTuck:false,grabStyle:null});
+  const motion=useRef<RickMotion>({moving:false,attackTime:0,attackStyle:null,attackProgress:0,grabTime:0,jumpHeight:0,weapon:null,slideTime:0,specialMove:null,actionProgress:0,superJumpTuck:false,crouch:false,grabStyle:null});
   const pipeCombo=useRef<PipeCombo|null>(null);
   const pendingShotgun=useRef<{timer:number;targetId:number|null}|null>(null);
   const macheteAttackVariant=useRef<"head"|"arm">("head");
@@ -544,9 +545,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const upperDeckAccess=useRef(false);
   const basementKeyCollected=useRef(false);
   const destroyedGraves=useRef(new Set<number>());
-  const attackCooldown=useRef(0),grabCooldown=useRef(0),slideCooldown=useRef(0),jumpVelocity=useRef(0),grounded=useRef(true);const specialJumpActive=useRef(false),specialJumpVel=useRef({x:0,z:0}),specialJumpCooldown=useRef(0),escorraoCooldown=useRef(0),escorraoVel=useRef({x:0,z:0}),escorraoHitIds=useRef(new Set<number>());
+  const attackCooldown=useRef(0),grabCooldown=useRef(0),slideCooldown=useRef(0),jumpVelocity=useRef(0),grounded=useRef(true);const specialJumpActive=useRef(false),specialJumpVel=useRef({x:0,z:0}),specialJumpCooldown=useRef(0),escorraoCooldown=useRef(0),escorraoVel=useRef({x:0,z:0}),escorraoHitIds=useRef(new Set<number>()),jumpKickHitIds=useRef(new Set<number>());
   const [,setEnemyVersion]=useState(0);
-  const lastActions=useRef({attack:false,grab:false,jump:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false});
+  const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false});
   const keys=useRef(new Set<string>());
 
   // Phase 3 Uncharted TPS states
@@ -590,8 +591,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     specialJumpVel.current={x:0,z:0};
     escorraoVel.current={x:0,z:0};
     escorraoHitIds.current.clear();
+    jumpKickHitIds.current.clear();
     motion.current.jumpHeight=0;
     motion.current.superJumpTuck=false;
+    motion.current.crouch=false;
     motion.current.grabStyle=null;
     spitProjectiles.current=[];
     spitSplashes.current=[];
@@ -643,8 +646,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     specialJumpVel.current={x:0,z:0};
     escorraoVel.current={x:0,z:0};
     escorraoHitIds.current.clear();
+    jumpKickHitIds.current.clear();
     motion.current.jumpHeight=0;
     motion.current.superJumpTuck=false;
+    motion.current.crouch=false;
     motion.current.grabStyle=null;
     motion.current.weapon="shotgun";
     setEquipped("shotgun");
@@ -1131,8 +1136,22 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     return true;
   };
 
+  const doJumpKick=()=>{
+    if(grounded.current||specialJumpActive.current||phase===3||attackCooldown.current>0||motion.current.specialMove==="jumpKick")return;
+    attackCooldown.current=0.44;
+    motion.current.attackTime=0.45;
+    motion.current.attackStyle=null;
+    motion.current.attackProgress=0;
+    motion.current.specialMove="jumpKick";
+    jumpKickHitIds.current.clear();
+  };
+
   const doAttack=()=>{
     if(attackCooldown.current>0)return;
+    if(!grounded.current&&!specialJumpActive.current&&phase!==3){
+      doJumpKick();
+      return;
+    }
     if(phase===3&&equipped!=="sickle"){
       firePhase3Shotgun();
       return;
@@ -1280,8 +1299,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     e.y=0.45;
     setEnemyVersion(v=>v+1);
   };
-  const doJump=()=>{if(!grounded.current)return;grounded.current=false;jumpVelocity.current=6.2;};
-  const doSuperJump=()=>{if(!player.current||!grounded.current||specialJumpCooldown.current>0||phase===3||!spendEnergy(34))return;specialJumpActive.current=true;grounded.current=false;specialJumpCooldown.current=0.8;motion.current.specialMove="superJump";motion.current.superJumpTuck=false;jumpVelocity.current=Math.sqrt(2*5.2*3.5);motion.current.jumpHeight=0;const d=attackDirection.current;specialJumpVel.current={x:d.x*1.55,z:d.z*1.55};};
+  const doJump=()=>{if(!grounded.current)return;motion.current.crouch=false;grounded.current=false;jumpVelocity.current=6.2;jumpKickHitIds.current.clear();};
+  const doSuperJump=()=>{if(!player.current||!grounded.current||specialJumpCooldown.current>0||phase===3||!spendEnergy(34))return;motion.current.crouch=false;specialJumpActive.current=true;grounded.current=false;specialJumpCooldown.current=0.8;motion.current.specialMove="superJump";motion.current.superJumpTuck=false;jumpVelocity.current=Math.sqrt(2*5.2*3.5);motion.current.jumpHeight=0;const d=attackDirection.current;specialJumpVel.current={x:d.x*1.55,z:d.z*1.55};};
   const doEscorrao=()=>{if(!player.current||escorraoCooldown.current>0||phase===3||!spendEnergy(67))return;escorraoCooldown.current=1.05;motion.current.specialMove="escorrao";motion.current.slideTime=0.72;escorraoHitIds.current.clear();const d=attackDirection.current;escorraoVel.current={x:d.x*8.2,z:d.z*8.2};};
   const doSlide=()=>{
     if(slideCooldown.current>0||!player.current||phase===3)return;
@@ -1301,6 +1320,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     spawnGore(target.x,0.55,target.z,20,5.0);addBloodPool(target.x,target.z,0.85);onKill();onScore(100);setEnemyVersion(v=>v+1);
   };
   const doHeadKick=()=>{
+    if(!grounded.current&&!specialJumpActive.current&&phase!==3){
+      doJumpKick();
+      return;
+    }
     if(attackCooldown.current>0||phase===3)return;
     attackCooldown.current=0.56;
     motion.current.attackTime=0.52;
@@ -1375,7 +1398,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(c.grab&&!prior.grab)doGrab();if(c.jump&&!prior.jump)doJump();if(c.pickup&&!prior.pickup)doPickup();
       if(c.slide&&!prior.slide)doSlide();if(c.sweep&&!prior.sweep)doSpecialStrike("sweep");if(c.headKick&&!prior.headKick)doHeadKick();if(c.superJump&&!prior.superJump)doSuperJump();if(c.escorrao&&!prior.escorrao)doEscorrao();
     }
-    lastActions.current={attack:attackHeld,grab:c.grab,jump:c.jump,pickup:c.pickup,slide:c.slide,sweep:c.sweep,superJump:c.superJump,escorrao:c.escorrao,headKick:c.headKick};
+    lastActions.current={attack:attackHeld,grab:c.grab,jump:c.jump,crouch:c.crouch,pickup:c.pickup,slide:c.slide,sweep:c.sweep,superJump:c.superJump,escorrao:c.escorrao,headKick:c.headKick};
     attackCooldown.current=Math.max(0,attackCooldown.current-dt);grabCooldown.current=Math.max(0,grabCooldown.current-dt);slideCooldown.current=Math.max(0,slideCooldown.current-dt);
     motion.current.slideTime=Math.max(0,(motion.current.slideTime??0)-dt);specialJumpCooldown.current=Math.max(0,specialJumpCooldown.current-dt);escorraoCooldown.current=Math.max(0,escorraoCooldown.current-dt);
     if(objectAction.current){const action=objectAction.current;action.elapsed+=dt;const duration=action.kind==="pickup"?0.88:0.78;motion.current.actionProgress=THREE.MathUtils.clamp(action.elapsed/duration,0,1);motion.current.moving=false;
@@ -1383,7 +1406,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(action.kind==="throw"&&!action.released&&action.elapsed>=0.36){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item&&player.current){const dir=attackDirection.current;item.held=false;item.thrown=true;item.age=0;item.x=player.current.position.x+dir.x*0.78-dir.z*0.12;item.y=1.2+motion.current.jumpHeight;item.z=player.current.position.z+dir.z*0.78+dir.x*0.12;item.vx=dir.x*10.5;item.vy=4.2;item.vz=dir.z*10.5;}heldThrowable.current=null;setHeldThrowableKind(null);action.released=true;setEnemyVersion(v=>v+1);}
       if(action.elapsed>=duration){objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
     if(motion.current.slideTime<=0&&(motion.current.specialMove==="slide"||motion.current.specialMove==="escorrao"||motion.current.specialMove==="impact")){if(motion.current.specialMove==="escorrao"){escorraoVel.current={x:0,z:0};escorraoHitIds.current.clear();}motion.current.specialMove=null;}
-    if(motion.current.attackTime<=0&&(motion.current.specialMove==="sweep"||motion.current.specialMove==="headKick"))motion.current.specialMove=null;
+    if(motion.current.attackTime<=0&&(motion.current.specialMove==="sweep"||motion.current.specialMove==="headKick"||motion.current.specialMove==="jumpKick"))motion.current.specialMove=null;
     spitHitCooldown.current=Math.max(0,spitHitCooldown.current-dt);
     if(phase===3){
       if(tpsAimRef.current.reload&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){
@@ -1415,9 +1438,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const keyD=Number(keys.current.has("s")||keys.current.has("arrowdown"))-Number(keys.current.has("w")||keys.current.has("arrowup"));
     const dx=THREE.MathUtils.clamp(c.horizontal+keyH,-1,1),dz=THREE.MathUtils.clamp(c.depth+keyD,-1,1);
     const objectActionActive=objectAction.current!==null;
+    const escorraoSliding=motion.current.specialMove==="escorrao"&&(motion.current.slideTime??0)>0;
+    const crouching=grounded.current&&(c.crouch||keys.current.has("x")||keys.current.has("control"))&&!escorraoSliding&&(motion.current.slideTime??0)<=0&&motion.current.grabTime<=0&&!objectActionActive&&motion.current.specialMove!=="sweep"&&motion.current.specialMove!=="headKick";
+    motion.current.crouch=crouching;
     const moving=Math.abs(dx)+Math.abs(dz)>0.08&&!objectActionActive;motion.current.moving=moving;
     const airSuperLeap=specialJumpActive.current&&!grounded.current&&!objectActionActive;
-    const escorraoSliding=motion.current.specialMove==="escorrao"&&(motion.current.slideTime??0)>0;
     if(moving||airSuperLeap||escorraoSliding){
       const v=moving?new THREE.Vector3(dx,0,dz).normalize():new THREE.Vector3(0,0,0);
       if(phase===3){
@@ -1425,7 +1450,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const rightX=Math.cos(tpsYaw.current), rightZ=-Math.sin(tpsYaw.current);
         const moveFwd=-v.z;
         const moveRight=v.x;
-        const speed=tpsAimRef.current.ads?2.75:4.45;
+        const speed=(tpsAimRef.current.ads?2.75:4.45)*(crouching?0.45:1);
         const stepX=(fwdX*moveFwd+rightX*moveRight)*speed*dt;
         const stepZ=(fwdZ*moveFwd+rightZ*moveRight)*speed*dt;
         const px=player.current.position.x, pz=player.current.position.z;
@@ -1436,7 +1461,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const rx=player.current.position.x;
         if(!blockedByCover(rx,nextZ))player.current.position.z=nextZ;
       }else{
-        const airScale=airSuperLeap?0.45:escorraoSliding?0.25:1;
+        const airScale=airSuperLeap?0.45:escorraoSliding?0.25:crouching?0.38:1;
         const stepX=(moving?v.x*4.25*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.x*dt:0)+(escorraoSliding?escorraoVel.current.x*dt:0);
         const depthSpeed=phase===2?4.25:2.1;
         const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0);
@@ -1520,7 +1545,32 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       attackDirection.current={x:fwdX,z:fwdZ};
       player.current.rotation.y=tpsYaw.current;
     }
-    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;motion.current.superJumpTuck=false;if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}if(count)setEnemyVersion(v=>v+1);}}}
+    if(!grounded.current&&motion.current.specialMove==="jumpKick"&&motion.current.attackTime>0){
+      let hits=0;
+      const fx=attackDirection.current.x, fz=attackDirection.current.z;
+      const fallDir=fx||fz||facing.current;
+      for(const e of enemies.current){
+        if(!e.alive||jumpKickHitIds.current.has(e.id))continue;
+        const dxE=e.x-player.current.position.x, dzE=e.z-player.current.position.z;
+        const dist=Math.hypot(dxE,dzE);
+        const forward=dxE*fx+dzE*fz;
+        const lateral=Math.abs(dxE*(-fz)+dzE*fx);
+        if(dist>1.9||forward<-0.35||lateral>1.15)continue;
+        jumpKickHitIds.current.add(e.id);
+        hits++;
+        e.vx=fx*4.6;e.vz=fz*4.6;e.vy=1.3;e.fall=fallDir;
+        if(e.kind==="brute"&&e.health>1){
+          e.health-=1;
+          spawnGore(e.x,1.05,e.z,14,4.6);
+        }else{
+          e.alive=false;e.bodyState="falling";e.knocked=0.65;
+          addBloodPool(e.x,e.z,0.95);spawnGore(e.x,1.0,e.z,20,5.2);
+          onKill();onScore(100);
+        }
+      }
+      if(hits)setEnemyVersion(v=>v+1);
+    }
+    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}if(count)setEnemyVersion(v=>v+1);}}}
     if(pipeCombo.current){
       const combo=pipeCombo.current;
       combo.elapsed+=dt;
@@ -2064,7 +2114,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       projectile.y+=projectile.vy*dt;
       projectile.z+=projectile.vz*dt;
       projectile.vy-=9.8*dt;
-      if(spitHitCooldown.current<=0&&player.current&&projectile.y<1.35&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.62){
+      if(spitHitCooldown.current<=0&&player.current&&projectile.y<(motion.current.crouch?0.72:1.35)+motion.current.jumpHeight&&projectile.y>=motion.current.jumpHeight&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.62){
         const hitX=player.current.position.x-projectile.x;
         const hitZ=player.current.position.z-projectile.z;
         const hitLength=Math.max(0.001,Math.hypot(hitX,hitZ));
@@ -2355,6 +2405,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const lastMouseRef=useRef<{x:number;y:number}|null>(null);
   const lookTouchRef=useRef<{id:number;x:number;y:number}|null>(null);
   const [tpsHud,setTpsHud]=useState<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none"});
+  const [heldThrowableKind,setHeldThrowableKind]=useState<ThrowableKind|null>(null);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
   const handleKill=()=>{energyRef.current=Math.min(100,energyRef.current+12);setEnergy(energyRef.current);onKill();};
   const spendEnergy=(amount:number)=>{if(energyRef.current<amount)return false;energyRef.current-=amount;setEnergy(energyRef.current);return true;};
@@ -2426,12 +2477,12 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const joystickRef=useRef<HTMLDivElement>(null);
   const joystickInput=useRef({x:0,y:0,pointerId:-1});
   const [knob,setKnob]=useState({x:0,y:0});
-  const controls=useRef<WorldControls>({horizontal:0,depth:0,attack:false,grab:false,jump:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false});
+  const controls=useRef<WorldControls>({horizontal:0,depth:0,attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false});
   const updateJoystick=(event:ReactPointerEvent<HTMLDivElement>)=>{const el=joystickRef.current;if(!el)return;const r=el.getBoundingClientRect();const dx=event.clientX-(r.left+r.width/2),dy=event.clientY-(r.top+r.height/2),radius=r.width*0.34,d=Math.hypot(dx,dy),scale=d>radius?radius/d:1;const x=dx*scale,y=dy*scale;joystickInput.current.x=x/radius;joystickInput.current.y=y/radius;controls.current.horizontal=x/radius;controls.current.depth=y/radius;setKnob({x,y});};
   const releaseJoystick=(event:ReactPointerEvent<HTMLDivElement>)=>{if(joystickInput.current.pointerId!==event.pointerId)return;joystickInput.current={x:0,y:0,pointerId:-1};controls.current.horizontal=0;controls.current.depth=0;setKnob({x:0,y:0});if(joystickRef.current?.hasPointerCapture(event.pointerId))joystickRef.current.releasePointerCapture(event.pointerId);};
-  const setAction=(key:"attack"|"grab"|"jump"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick",value:boolean)=>{controls.current[key]=value;};
-  const press=(key:"attack"|"grab"|"jump"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,true);};
-  const release=(key:"attack"|"grab"|"jump"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,false);};
+  const setAction=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick",value:boolean)=>{controls.current[key]=value;};
+  const press=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,true);};
+  const release=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,false);};
   const handleStageChange=(stage:1|2|3|4|5|6)=>{
     setWorldPhase(stage);
     if(stage===2)setHDZoom(1);
@@ -2528,7 +2579,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(
@@ -2574,6 +2625,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
         )}
       </div>
       <button type="button" className="action-button action-jump" aria-label="Pular" onPointerDown={press("jump")} onPointerUp={release("jump")} onPointerCancel={release("jump")} onPointerLeave={release("jump")}>PULO</button>
+      <button type="button" className="action-button action-crouch" aria-label="Abaixar" onPointerDown={press("crouch")} onPointerUp={release("crouch")} onPointerCancel={release("crouch")} onPointerLeave={release("crouch")}>ABAIXAR</button>
       {!isPhase3&&<>
         {energy>=34&&<button type="button" className="action-button action-special" aria-label="Super pulo" onPointerDown={press("superJump")} onPointerUp={release("superJump")} onPointerCancel={release("superJump")} onPointerLeave={release("superJump")}>SUPER PULO</button>}
         {energy>=67&&<button type="button" className="action-button action-special" aria-label="Escorão" onPointerDown={press("escorrao")} onPointerUp={release("escorrao")} onPointerCancel={release("escorrao")} onPointerLeave={release("escorrao")}>ESCORÃO</button>}

@@ -15,9 +15,10 @@ export type RickMotion = {
   jumpHeight: number;
   weapon: RickWeaponId | null;
   slideTime?: number;
-  specialMove?: "slide" | "sweep" | "escorrao" | "superJump" | "impact" | "headKick" | "pickup" | "throw" | null;
+  specialMove?: "slide" | "sweep" | "escorrao" | "superJump" | "impact" | "headKick" | "jumpKick" | "pickup" | "throw" | null;
   actionProgress?: number;
   superJumpTuck?: boolean;
+  crouch?: boolean;
   grabStyle?: "throw" | "piledriver" | null;
   shotgunAimPitch?: number;
   shotgunAimYaw?: number;
@@ -1278,6 +1279,7 @@ export default function RickTaylorCharacter({ motion, equippedWeapon = null }: P
   }, [assets]);
 
   const metalShineRef = useRef(0);
+  const crouchRef = useRef(0);
   const chromeColor = useMemo(() => new THREE.Color("#e8f0fa"), []);
   const chromeEmissive = useMemo(() => new THREE.Color("#9ab4d8"), []);
 
@@ -1308,9 +1310,9 @@ export default function RickTaylorCharacter({ motion, equippedWeapon = null }: P
     const oppositeSwing = motion.moving ? Math.max(0, Math.cos(phase + Math.PI)) : 0;
     const gait = motion.moving ? stride : 0;
     const activeWeapon = equippedWeapon ?? motion.weapon;
-    const attackDur = motion.specialMove === "headKick" ? 0.52 : activeWeapon === "shotgun" ? 0.42 : activeWeapon === "pipe" ? 0.68 : activeWeapon === "machete" || activeWeapon === "sickle" ? 0.56 : 0.36;
+    const attackDur = motion.specialMove === "headKick" ? 0.52 : motion.specialMove === "jumpKick" ? 0.45 : activeWeapon === "shotgun" ? 0.42 : activeWeapon === "pipe" ? 0.68 : activeWeapon === "machete" || activeWeapon === "sickle" ? 0.56 : 0.36;
     const p = motion.attackTime > 0
-      ? activeWeapon === "pipe" && motion.specialMove !== "headKick"
+      ? activeWeapon === "pipe" && motion.specialMove !== "headKick" && motion.specialMove !== "jumpKick"
         ? THREE.MathUtils.clamp(motion.attackProgress, 0, 1)
         : THREE.MathUtils.clamp(1 - motion.attackTime / attackDur, 0, 1)
       : 0;
@@ -1651,23 +1653,37 @@ const {
       rightKneeBone,
     } = assets.bones;
 
+    crouchRef.current = THREE.MathUtils.damp(crouchRef.current, motion.crouch ? 1 : 0, 16, dt);
+    const crouchAmt = crouchRef.current > 0.005 ? crouchRef.current : 0;
+
     // Update bone hierarchy with natural spine distribution & damped kinematics
     const bounceY = motion.moving ? Math.abs(Math.sin(phase * 2)) * 0.045 : Math.sin(t * 1.7) * 0.009;
-    hipsBone.position.y = 1.05 + bounceY - objectCrouch * 0.22;
+    hipsBone.position.y = 1.05 + bounceY - objectCrouch * 0.22 - crouchAmt * 0.22;
 
     const shotgunFiring = activeWeapon === "shotgun" && motion.attackTime > 0;
     const superJumpAir = motion.specialMove === "superJump" && motion.jumpHeight > 0.05;
     const superJumpTucked = motion.specialMove === "superJump" && Boolean(motion.superJumpTuck);
     const escorraoActive = motion.specialMove === "escorrao";
     const headKickActive = motion.specialMove === "headKick" && motion.attackTime > 0;
-    const torsoDamp = shotgunFiring ? 38 : superJumpAir ? 5.2 : headKickActive ? 28 : 18;
+    const jumpKickActive = motion.specialMove === "jumpKick" && motion.jumpHeight > 0.04;
+    const torsoDamp = shotgunFiring ? 38 : superJumpAir ? 5.2 : headKickActive || jumpKickActive ? 28 : 18;
     const armDamp = shotgunFiring ? 48 : superJumpAir ? 5.2 : 24;
-    const legDamp = superJumpAir ? (superJumpTucked ? 4.8 : 5.5) : headKickActive ? 30 : 12;
-    const kneeDamp = superJumpAir ? (superJumpTucked ? 5.2 : 5.5) : headKickActive ? 30 : 14;
+    const legDamp = superJumpAir ? (superJumpTucked ? 4.8 : 5.5) : headKickActive || jumpKickActive ? 30 : 12;
+    const kneeDamp = superJumpAir ? (superJumpTucked ? 5.2 : 5.5) : headKickActive || jumpKickActive ? 30 : 14;
 
     let kickThigh = 0;
     let kickKnee = 0;
-    if (headKickActive) {
+    if (jumpKickActive) {
+      const ext = smoothstep(0, 0.24, p);
+      torsoRotX = THREE.MathUtils.lerp(0, -0.26, ext);
+      torsoRotY = THREE.MathUtils.lerp(0, -0.32, ext);
+      lShoulderX = THREE.MathUtils.lerp(0.32, 0.88, ext);
+      lShoulderZ = 0.34;
+      lElbowX = 1.24;
+      rShoulderX = THREE.MathUtils.lerp(0.18, -0.46, ext);
+      rShoulderZ = -0.28;
+      rElbowX = 1.15;
+    } else if (headKickActive) {
       if (p < 0.25) {
         const k = p / 0.25;
         kickThigh = THREE.MathUtils.lerp(0, 0.88, k);
@@ -1701,6 +1717,14 @@ const {
       }else{
         torsoRotX=-0.22;lShoulderX=0.58;rShoulderX=0.58;lElbowX=1.18;rElbowX=1.18;
       }
+    } else if (crouchAmt > 0.01) {
+      torsoRotX += crouchAmt * 0.32;
+      if (motion.attackTime <= 0 && activeWeapon !== "shotgun") {
+        lShoulderX = THREE.MathUtils.lerp(lShoulderX, 0.72, crouchAmt);
+        rShoulderX = THREE.MathUtils.lerp(rShoulderX, 0.62, crouchAmt);
+        lElbowX = THREE.MathUtils.lerp(lElbowX, 1.35, crouchAmt);
+        rElbowX = THREE.MathUtils.lerp(rElbowX, 1.25, crouchAmt);
+      }
     }
 
     spineBone.rotation.y = THREE.MathUtils.damp(spineBone.rotation.y, torsoRotY * 0.42, torsoDamp, dt);
@@ -1713,7 +1737,7 @@ const {
 
     neckBone.rotation.y = THREE.MathUtils.damp(neckBone.rotation.y, -torsoRotY * 0.25, 14, dt);
     headBone.rotation.y = THREE.MathUtils.damp(headBone.rotation.y, -torsoRotY * 0.40, 14, dt);
-    headBone.rotation.x = THREE.MathUtils.damp(headBone.rotation.x, grab * 0.08 - torsoRotX * 0.35 - objectCrouch * 0.24, 10, dt);
+    headBone.rotation.x = THREE.MathUtils.damp(headBone.rotation.x, grab * 0.08 - torsoRotX * 0.35 - objectCrouch * 0.24 - crouchAmt * 0.22, 10, dt);
 
     leftShoulderBone.rotation.x = THREE.MathUtils.damp(leftShoulderBone.rotation.x, lShoulderX, shotgunFiring ? 44 : superJumpAir ? 5.2 : 22, dt);
     leftShoulderBone.rotation.z = THREE.MathUtils.damp(leftShoulderBone.rotation.z, lShoulderZ, superJumpAir ? 5.2 : 18, dt);
@@ -1736,27 +1760,29 @@ const {
     const sweeping=motion.specialMove==="sweep"?1:0;
     const superJumpThigh = superJumpTucked ? 1.38 : -0.95;
     const superJumpKnee = superJumpTucked ? -1.78 : -0.22;
+    const crouchWalkL = motion.moving ? stride * 0.22 : 0;
+    const crouchWalkR = motion.moving ? oppositeStride * 0.22 : 0;
     leftThighBone.rotation.x = THREE.MathUtils.damp(
       leftThighBone.rotation.x,
-      headKickActive ? kickThigh : objectCrouch > 0.02 ? objectCrouch * 0.74 : escorraoActive ? 0.48 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : sweeping?1.18:motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.78:motion.moving ? stride * 0.48 : 0.015 * Math.sin(t),
+      jumpKickActive ? 1.48 : headKickActive ? kickThigh : crouchAmt > 0.02 ? crouchAmt * (1.12 + crouchWalkL) : objectCrouch > 0.02 ? objectCrouch * 0.74 : escorraoActive ? 0.48 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : sweeping?1.18:motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.78:motion.moving ? stride * 0.48 : 0.015 * Math.sin(t),
       legDamp,
       dt
     );
     rightThighBone.rotation.x = THREE.MathUtils.damp(
       rightThighBone.rotation.x,
-      headKickActive ? -0.16 : objectCrouch > 0.02 ? objectCrouch * 0.74 : escorraoActive ? -0.62 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : sweeping?-0.72:motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.55:motion.moving ? oppositeStride * 0.48 : -0.015 * Math.sin(t),
+      jumpKickActive ? 0.92 : headKickActive ? -0.16 : crouchAmt > 0.02 ? crouchAmt * (0.95 + crouchWalkR) : objectCrouch > 0.02 ? objectCrouch * 0.74 : escorraoActive ? -0.62 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : sweeping?-0.72:motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.55:motion.moving ? oppositeStride * 0.48 : -0.015 * Math.sin(t),
       legDamp,
       dt
     );
     leftKneeBone.rotation.x = THREE.MathUtils.damp(
       leftKneeBone.rotation.x,
-      headKickActive ? kickKnee : objectCrouch > 0.02 ? -objectCrouch * 1.08 : escorraoActive ? -0.68 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : sweeping?-0.35:motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -swing * 0.82 : 0,
+      jumpKickActive ? -0.08 : headKickActive ? kickKnee : crouchAmt > 0.02 ? -crouchAmt * 1.75 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : escorraoActive ? -0.68 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : sweeping?-0.35:motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -swing * 0.82 : 0,
       kneeDamp,
       dt
     );
     rightKneeBone.rotation.x = THREE.MathUtils.damp(
       rightKneeBone.rotation.x,
-      headKickActive ? -0.18 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : escorraoActive ? -0.38 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : sweeping?-0.95:motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -oppositeSwing * 0.82 : 0,
+      jumpKickActive ? -1.75 : headKickActive ? -0.18 : crouchAmt > 0.02 ? -crouchAmt * 1.58 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : escorraoActive ? -0.38 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : sweeping?-0.95:motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -oppositeSwing * 0.82 : 0,
       kneeDamp,
       dt
     );
@@ -1818,8 +1844,8 @@ const {
     if (muzzleRef.current) {
       muzzleRef.current.visible = activeWeapon === "shotgun" && motion.attackTime > 0 && p >= 0.18 && p <= 0.40;
     }
-    root.current.position.y = motion.jumpHeight - sliding*0.48 - sweeping*0.08 - (escorraoActive?0.14:0) - piledriverCrouch*0.24 - objectCrouch*0.18;
-    root.current.rotation.x = THREE.MathUtils.damp(root.current.rotation.x,sliding*0.18+sweeping*0.06+(escorraoActive?0.16:0)+(headKickActive?-0.12:0),18,dt);
+    root.current.position.y = motion.jumpHeight - sliding*0.48 - sweeping*0.08 - (escorraoActive?0.14:0) - piledriverCrouch*0.24 - objectCrouch*0.18 - crouchAmt*0.34;
+    root.current.rotation.x = THREE.MathUtils.damp(root.current.rotation.x,sliding*0.18+sweeping*0.06+(escorraoActive?0.16:0)+(headKickActive?-0.12:0)+(jumpKickActive?-0.14:0),18,dt);
   });
 
   return (

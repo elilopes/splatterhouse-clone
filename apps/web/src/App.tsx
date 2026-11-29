@@ -120,7 +120,7 @@ export default function App() {
                 <h2>FIM DO PESADELO</h2>
                 <p className="victory-stats">Pontuação: {progress.totalScore.toLocaleString("pt-BR")} · Eliminações: {progress.totalKills}</p>
                 <div className="victory-actions">
-                  <button onClick={startGame}>JOGAR NOVAMENTE</button>
+                  <button onClick={()=>startGame()}>JOGAR NOVAMENTE</button>
                   <button className="secondary" onClick={()=>setScreen("title")}>MENU INICIAL</button>
                 </div>
               </div>}
