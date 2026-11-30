@@ -114,7 +114,7 @@ export type RickMotion = {
   jumpHeight: number;
   weapon: RickWeaponId | null;
   slideTime?: number;
-  specialMove?: "slide" | "sweep" | "escorrao" | "superJump" | "impact" | "headKick" | "jumpKick" | "pickup" | "throw" | null;
+  specialMove?: "slide" | "sweep" | "escorrao" | "superJump" | "impact" | "headKick" | "jumpKick" | "pickup" | "throw" | "superPunch" | null;
   actionProgress?: number;
   superJumpTuck?: boolean;
   crouch?: boolean;
@@ -2008,7 +2008,8 @@ const skel = skinnedUpperBody.skeleton;
         rightKneeBone,
       ] = skel.bones;
 
-      const bounceY = motion.moving ? Math.abs(Math.sin(phase * 2)) * 0.045 : Math.sin(t * 1.7) * 0.009;
+      if(motion.specialMove==="superPunch"&&motion.attackTime>0){const q=THREE.MathUtils.clamp(motion.attackProgress??0,0,1);torsoRotY=-0.20*Math.sin(q*Math.PI);torsoRotX=0.04;rShoulderX=THREE.MathUtils.lerp(-0.62,0.92,q);rShoulderZ=THREE.MathUtils.lerp(-0.22,-0.42,q);rElbowX=THREE.MathUtils.lerp(1.72,0.38,q);lShoulderX=THREE.MathUtils.lerp(0.42,-0.55,q);lShoulderZ=THREE.MathUtils.lerp(0.12,0.32,q);lElbowX=THREE.MathUtils.lerp(1.15,1.65,q);}
+    const bounceY = motion.moving ? Math.abs(Math.sin(phase * 2)) * 0.045 : Math.sin(t * 1.7) * 0.009;
       hipsBone.position.y = 1.05 + bounceY - objectCrouch * 0.22 - crouchAmt * 0.22;
 
       const shotgunFiring = activeWeapon === "shotgun" && motion.attackTime > 0;
