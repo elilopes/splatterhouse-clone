@@ -1156,7 +1156,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
 
   const kill=(enemy:EnemyState)=>{
     if(!enemy.alive)return;
-    if(enemy.boss)onBossHealth(0,40);
+    if(enemy.boss)onBossHealth(0,100);
     enemy.alive=false;
     addBloodPool(enemy.x,enemy.z,0.9);
     onKill();
@@ -1440,8 +1440,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     if(e.boss){
       e.health=Math.max(0,e.health-1);onBossHealth(e.health,100);
       e.vx=attackDirection.current.x*1.2;e.vz=attackDirection.current.z*1.2;e.knocked=0.3;
-      spawnGore(e.x,1.8,e.z,8,2.8);setEnemyVersion(v=>v+1);
-      grabCooldown.current=0.55;return;
+      spawnGore(e.x,1.8,e.z,8,2.8);
+      if(e.health<=0){e.alive=false;e.bodyState="falling";addBloodPool(e.x,e.z,1.2);onKill();onScore(100);}
+      setEnemyVersion(v=>v+1);grabCooldown.current=0.55;return;
     }
     const variant=grabVariant.current;
     grabVariant.current=variant==="throw"?"piledriver":"throw";
@@ -1494,7 +1495,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const target=nearest(2.15,1.35,-0.2);
     if(!target){breakNearbyGrave();return;}
     const headH=target.kind==="crawler"?1.05:target.kind==="brute"?1.95:1.65;
-    if(target.boss){target.health=Math.max(0,target.health-1);onBossHealth(target.health,100);target.vx=attackDirection.current.x*1.2;target.vz=attackDirection.current.z*1.2;spawnGore(target.x,2.0,target.z,8,2.8);setEnemyVersion(v=>v+1);return;}
+    if(target.boss){target.health=Math.max(0,target.health-1);onBossHealth(target.health,100);target.vx=attackDirection.current.x*1.2;target.vz=attackDirection.current.z*1.2;spawnGore(target.x,2.0,target.z,8,2.8);if(target.health<=0){target.alive=false;target.bodyState="falling";addBloodPool(target.x,target.z,1.2);onKill();onScore(150);}setEnemyVersion(v=>v+1);return;}
     if(target.kind==="brute"&&target.health>1){
       target.health-=1;
       target.vx=attackDirection.current.x*4.4;
@@ -2389,7 +2390,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           else hit.health-=hit.kind==="brute"?1:2;
           hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=0.75;
           spawnGore(hit.x,groundYAt(hit.z)+0.9,hit.z,10,3.8);
-          if(hit.health<=0){hit.alive=false;hit.bodyState="falling";addBloodPool(hit.x,hit.z,0.9);onKill();onScore(100);}
+          if(hit.health<=0){if(hit.boss)onBossHealth(0,100);hit.alive=false;hit.bodyState="falling";addBloodPool(hit.x,hit.z,hit.boss?1.2:0.9);onKill();onScore(100);}
           item.thrown=false;item.age=99;throwableChanged=true;setEnemyVersion(v=>v+1);
         }else{const itemFloor=groundYAt(item.z)+0.18;if(item.y<=itemFloor){item.y=itemFloor;item.vy=0;item.vx*=0.25;item.vz*=0.25;if(item.age>0.8){item.thrown=false;item.age=99;}}}
         if(item.age>3.2){item.thrown=false;item.age=99;}
