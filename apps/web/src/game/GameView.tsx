@@ -19,10 +19,11 @@ type Props = {
   graphicsQuality:GraphicsQuality;
   initialStage?:1|2|3|4|5|6;
   onPhase3Clear?:()=>void;
+  onRickDeath:()=>void;
 };
 type WeaponId = "sickle" | "pipe" | "machete" | "shotgun";
 type EnemyKind = "crawler" | "brute" | "spitter";
-type BodyState = "alive" | "wallFlying" | "wallStuck" | "falling" | "fallen" | "macheteFalling" | "macheteMelting" | "grabLift" | "grabThrown" | "grabFallen" | "grabMelting" | "grabInvertLift" | "grabInvertSlam" | "grabInvertFallen" | "pipeSlam" | "gone";
+type BodyState = "alive" | "treeDrop" | "wallFlying" | "wallStuck" | "falling" | "fallen" | "macheteFalling" | "macheteMelting" | "grabLift" | "grabThrown" | "grabFallen" | "grabMelting" | "grabInvertLift" | "grabInvertSlam" | "grabInvertFallen" | "pipeSlam" | "gone";
 type EnemyState = {
   id:number; x:number; y:number; z:number; health:number; alive:boolean; kind:EnemyKind;
   knocked:number; vx:number; vy:number; vz:number; fall:number; animation:number;
@@ -95,6 +96,7 @@ type WorldProps = Omit<Props, "graphicsQuality"> & {
   spendEnergy:(amount:number)=>boolean;
   onHeldThrowableChange:(kind:ThrowableKind|null)=>void;
   onSecretCabinetHintChange:(visible:boolean)=>void;
+  onRickHit:()=>void;
 };
 type PipeAttackStyle = "bat" | "overhead";
 type PipeCombo = { steps:PipeAttackStyle[]; elapsed:number; stepIndex:number; hit:boolean };
@@ -604,7 +606,7 @@ function WeaponModel({ id }: {id:WeaponId}) {
   </group>;
 }
 
-function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange}:WorldProps) {
+function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit}:WorldProps) {
   const { camera, set, size } = useThree();
   const orthoCamRef=useRef<THREE.OrthographicCamera|null>(null);
   const perspCamRef=useMemo(()=>new THREE.PerspectiveCamera(56,16/9,0.1,140),[]);
@@ -624,6 +626,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const spitGroups=useRef<Record<number,THREE.Group|null>>({});
   const splashGroups=useRef<Record<number,THREE.Group|null>>({});
   const spitHitCooldown=useRef(0);
+  const rickHitCooldown=useRef(0);
   const nextEffectId=useRef(1);
   const nextEnemyId=useRef(100);
   const triggeredWaves=useRef(new Set<number>());
@@ -655,6 +658,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const upperDeckAccess=useRef(false);
   const basementKeyCollected=useRef(false);
   const destroyedGraves=useRef(new Set<number>());
+  const [fallenTreeMonsters,setFallenTreeMonsters]=useState<Set<number>>(()=>new Set());
   const attackCooldown=useRef(0),grabCooldown=useRef(0),slideCooldown=useRef(0),jumpVelocity=useRef(0),grounded=useRef(true);const specialJumpActive=useRef(false),specialJumpVel=useRef({x:0,z:0}),specialJumpCooldown=useRef(0),escorraoCooldown=useRef(0),escorraoVel=useRef({x:0,z:0}),escorraoHitIds=useRef(new Set<number>()),jumpKickHitIds=useRef(new Set<number>());
   const [,setEnemyVersion]=useState(0);
   const secretGardenOpen=useRef(false);
@@ -816,7 +820,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);setEnemyVersion(v=>v+1);
   };
   const enterPhase6=()=>{
-    if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();
+    if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();setFallenTreeMonsters(new Set());
     player.current.position.set(-30,groundYAt(0,6),0);player.current.rotation.set(0,0,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];
@@ -1462,7 +1466,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     motion.current.attackProgress=0;
     motion.current.specialMove="headKick";
     const target=nearest(2.15,1.35,-0.2);
-    if(!target)return;
+    if(!target){breakNearbyGrave();return;}
     const headH=target.kind==="crawler"?1.05:target.kind==="brute"?1.95:1.65;
     if(target.kind==="brute"&&target.health>1){
       target.health-=1;
@@ -1537,6 +1541,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     if(motion.current.slideTime<=0&&(motion.current.specialMove==="slide"||motion.current.specialMove==="escorrao"||motion.current.specialMove==="impact")){if(motion.current.specialMove==="escorrao"){escorraoVel.current={x:0,z:0};escorraoHitIds.current.clear();}motion.current.specialMove=null;}
     if(motion.current.attackTime<=0&&(motion.current.specialMove==="sweep"||motion.current.specialMove==="headKick"||motion.current.specialMove==="jumpKick"))motion.current.specialMove=null;
     spitHitCooldown.current=Math.max(0,spitHitCooldown.current-dt);
+    rickHitCooldown.current=Math.max(0,rickHitCooldown.current-dt);
+    const damageRick=()=>{if(rickHitCooldown.current>0)return;rickHitCooldown.current=1.05;onRickHit();};
     if(phase===3){
       if(tpsAimRef.current.reload&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){
         tpsReloadTimer.current=1.05;
@@ -1829,6 +1835,27 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
     }
 
+    if(phase===6&&player.current){
+      const hangingTreeIds=[1,4,7,10,13];
+      for(const treeIndex of hangingTreeIds){
+        if(fallenTreeMonsters.has(treeIndex))continue;
+        const treeX=-39+treeIndex*7.35+(treeIndex%3-1)*1.15;
+        const treeZ=-3.15-(treeIndex%4)*0.42;
+        if(Math.hypot(player.current.position.x-treeX,player.current.position.z-treeZ)<2.65){
+          const variant=(treeIndex*7+3)%11;
+          const treeScale=0.78+(treeIndex%4)*0.12;
+          const treeHeight=(5.3+(variant%4)*0.58)*treeScale;
+          const monster=makeEnemy(nextEnemyId.current++,treeX,treeZ,treeIndex%3===0?"brute":treeIndex%2===0?"spitter":"crawler",treeIndex*1.7,true);
+          monster.y=groundYAt(treeZ,6)+treeHeight*0.76;
+          monster.vy=-0.45;
+          monster.bodyState="treeDrop";
+          enemies.current.push(monster);
+          setFallenTreeMonsters(current=>{const next=new Set(current);next.add(treeIndex);return next;});
+          setEnemyVersion(v=>v+1);
+        }
+      }
+    }
+
     enemies.current.forEach((e)=>{
       const group=enemyGroups.current[e.id];
       if(!e.alive&&!droppedEnemyParts.current.has(e.id)&&e.bodyState!=="gone"){
@@ -2061,6 +2088,14 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         return;
       }
       if(e.bodyState==="gone")return;
+      if(e.bodyState==="treeDrop"){
+        e.vy-=9.8*dt;
+        e.y+=e.vy*dt;
+        if(group){group.position.set(e.x,e.y,e.z);group.rotation.z=THREE.MathUtils.damp(group.rotation.z,0,5,dt);}
+        const landingY=groundYAt(e.z);
+        if(e.y<=landingY){e.y=landingY;e.vy=0;e.bodyState="alive";e.activated=true;if(group){group.position.set(e.x,landingY,e.z);group.rotation.set(0,0,0);}setEnemyVersion(v=>v+1);}
+        return;
+      }
       if(e.bodyState==="wallFlying"){
         e.x+=e.vx*dt; e.y+=e.vy*dt; e.z+=e.vz*dt; checkHallFurnitureImpact(e.x,e.z); e.vy-=9.8*dt;
         if(group){
@@ -2204,6 +2239,16 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
       }
       group.position.x=e.x;group.position.z=e.z;
+      const contactDistance=player.current?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
+      if(e.alive&&e.activated&&e.bodyState==="alive"&&contactDistance<1.12){
+        damageRick();
+        if(player.current){
+          const pushX=player.current.position.x-e.x,pushZ=player.current.position.z-e.z;
+          const pushLength=Math.max(0.001,Math.hypot(pushX,pushZ));
+          player.current.position.x+=pushX/pushLength*0.48;
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,-5.35,5.35);
+        }
+      }
     });
 
     severedHeads.current.forEach((h)=>{
@@ -2271,6 +2316,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.9,-1.35,1.35);
         }
         spitHitCooldown.current=1.15;
+        damageRick();
         projectile.y=0.08;
       }
       const mesh=spitGroups.current[projectile.id];
@@ -2469,7 +2515,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         <pointLight key={`corridor-light-${lz}`} position={[0,3.55,lz]} intensity={14} distance={18} decay={1.65} color="#ffb37e"/>
       ))}
     </>}
-    {phase===1?<Exterior/>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:<HauntedCemetery destroyedGraves={destroyedGraves.current}/>}
+    {phase===1?<Exterior/>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>}
     {phase===4&&!basementKeyCollected.current&&<group position={[4,0.7,11]}><mesh rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.28,0.055,8,18]}/><meshStandardMaterial color="#d9b44e" metalness={0.72} roughness={0.25} emissive="#6d4a12" emissiveIntensity={0.55}/></mesh><mesh position={[0,-0.22,0]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[0.035,0.035,0.55,8]}/><meshStandardMaterial color="#c8a044" metalness={0.72}/></mesh><pointLight intensity={0.8} distance={3} color="#e4b84d"/></group>}
     {phase===1&&<group position={[-24,0,0]}><mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[0.48,0.56,32]}/><meshBasicMaterial color="#7d342d"/></mesh></group>}
     <group ref={player}>{useHDCharacter
@@ -2545,7 +2591,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   </group>;
 }
 
-export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear}:Props) {
+export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear,onRickDeath}:Props) {
   const [rendererMode,setRendererMode]=useState<"webgpu"|"webgl"|null>(null);
   const [worldPhase,setWorldPhase]=useState<1|2|3|4|5|6>(initialStage);
   const [phaseLoading,setPhaseLoading]=useState(true);
@@ -2566,6 +2612,8 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const [heldThrowableKind,setHeldThrowableKind]=useState<ThrowableKind|null>(null);
   const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
+  const [hearts,setHearts]=useState(5);const hitsTakenRef=useRef(0);const rickDeadRef=useRef(false);
+  const handleRickHit=()=>{if(rickDeadRef.current)return;hitsTakenRef.current=Math.min(5,hitsTakenRef.current+1);setHearts(5-hitsTakenRef.current);if(hitsTakenRef.current>=5){rickDeadRef.current=true;onRickDeath();}};
   const handleKill=()=>{energyRef.current=Math.min(100,energyRef.current+12);setEnergy(energyRef.current);onKill();};
   const spendEnergy=(amount:number)=>{if(energyRef.current<amount)return false;energyRef.current-=amount;setEnergy(energyRef.current);return true;};
 
@@ -2738,7 +2786,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(
@@ -2761,7 +2809,9 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
       <button type="button" className="hd-zoom-btn" aria-label="Aproximar câmera" disabled={zoomDisplay>=2.39} onClick={()=>setHDZoom(zoomTargetRef.current+0.2)}>+</button>
     </div>}
     {showSecretCabinetHint&&<div className="secret-cabinet-hint" role="status"><strong>ARMÁRIO SECRETO</strong><span>Pressione <b>E</b> para abrir</span></div>}
-    <div className="rick-energy-hud" role="progressbar" aria-label="Energia de Rick" aria-valuemin={0} aria-valuemax={100} aria-valuenow={energy}>
+    <div className="rick-energy-hud" aria-label={`Vidas de Rick: ${hearts} de 5; energia especial: ${energy}%`}>
+      <span className="rick-lives-label">VIDAS</span>
+      <div className="rick-hearts" aria-label={`${hearts} corações restantes`}>{Array.from({length:5},(_,i)=><span key={i} className={i<hearts?"rick-heart is-full":"rick-heart"}>♥</span>)}</div>
       <span className="rick-energy-label">ENERGIA</span>
       <div className="rick-energy-track">
         <span className="rick-energy-segment energy-green" style={{width:`${Math.min(energy,34)/34*33.333}%`}}/>
