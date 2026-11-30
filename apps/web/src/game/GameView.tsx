@@ -1413,10 +1413,6 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
 
   useFrame((_,dt)=>{
     if(!rickVisibleSent.current&&player.current&&player.current.visible&&(phase!==3||camera===perspCamRef)){
-      let hasMesh=false;
-      player.current.traverse(obj=>{
-        if((obj as THREE.Mesh).isMesh)hasMesh=true;
-      });
       rickReadyFrames.current+=1;
       if(rickReadyFrames.current>=3){
         rickVisibleSent.current=true;
@@ -2098,7 +2094,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }
         e.z=THREE.MathUtils.clamp(e.z,-38.0,28.5);
       }else if(phase===1||phase===5||phase===6){
-        e.x=THREE.MathUtils.clamp(e.x,-32.0,65.0);e.z=THREE.MathUtils.clamp(e.z,-1.35,1.35);
+        const enemyDepthLimit=phase===5?5.45:phase===6?5.35:1.35;
+        e.x=THREE.MathUtils.clamp(e.x,-32.0,65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
       }else{
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
       }
