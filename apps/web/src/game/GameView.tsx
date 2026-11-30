@@ -5,7 +5,7 @@ import * as THREE from "three";
 import RickTaylorCharacter, { type RickMotion } from "./characters/RickTaylorCharacter";
 import { RickTaylorCharacter3DHDPlayer } from "./characters/RickTaylorCharacter3DHD";
 import { CORRIDOR_COVERS, CORRIDOR_DOORS, MansionCorridor3 } from "./MansionCorridor3";
-import { CaveBossArena, CaveSkullBoss, HauntedCemetery, MansionBasement, UndergroundDungeon } from "./AdditionalStages";
+import { CEMETERY_HANGING_TREES, CaveBossArena, CaveSkullBoss, HauntedCemetery, MansionBasement, UndergroundDungeon, getCemeteryTreeAttachPoint } from "./AdditionalStages";
 import { WebGPURenderer } from "three/webgpu";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
 
@@ -27,7 +27,7 @@ type BodyState = "alive" | "treeDrop" | "wallFlying" | "wallStuck" | "falling" |
 type EnemyState = {
   id:number; x:number; y:number; z:number; health:number; alive:boolean; kind:EnemyKind;
   knocked:number; vx:number; vy:number; vz:number; fall:number; animation:number;
-  activated:boolean; bodyState:BodyState; stickRot:number; targetZ:number; headless:boolean; severedArm:boolean; grabTimer:number; spitCooldown:number; boss:boolean;
+  activated:boolean; bodyState:BodyState; stickRot:number; targetZ:number; headless:boolean; severedArm:boolean; grabTimer:number; spitCooldown:number; spinTimer:number; spinCooldown:number; boss:boolean;
 };
 type SpitProjectile = {id:number;x:number;y:number;z:number;vx:number;vy:number;vz:number;age:number};
 type SpitSplash = {id:number;x:number;z:number;age:number};
@@ -52,7 +52,7 @@ type TpsHudState = {
 
 const makeEnemy = (id:number, x:number, z:number, kind:EnemyKind, animation:number, activated=false): EnemyState => ({
   id, x, y:0, z, health:kind==="crawler"?1:2, alive:true, kind, knocked:0,
-  vx:0, vy:0, vz:0, fall:0, animation, activated, bodyState:"alive", stickRot:0, targetZ:-1.72, headless:false, severedArm:false, grabTimer:0, spitCooldown:1.1+Math.random()*1.4, boss:false
+  vx:0, vy:0, vz:0, fall:0, animation, activated, bodyState:"alive", stickRot:0, targetZ:-1.72, headless:false, severedArm:false, grabTimer:0, spitCooldown:1.1+Math.random()*1.4, spinTimer:0, spinCooldown:3.5, boss:false
 });
 
 const initialEnemies: EnemyState[] = [
@@ -822,11 +822,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
   const enterPhase7=()=>{
     if(!player.current)return;onStageLoading();setPhase(7);onStageChange(7);phase3ClearedSent.current=false;
-    player.current.position.set(-7,0,0);player.current.rotation.set(0,0,0);player.current.visible=true;
+    player.current.position.set(-7,groundYAt(0,7),0);player.current.rotation.set(0,0,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;setEquipped(null);motion.current.weapon=null;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];spitProjectiles.current=[];spitSplashes.current=[];
     placeThrowableProps([{kind:"stone",x:-9,z:-3.7},{kind:"bone",x:-5,z:3.8},{kind:"stone",x:8,z:3.7},{kind:"crate",x:10,z:-3.7}],7);
-    const boss=makeEnemy(nextEnemyId.current++,6.0,0,"brute",0,true);boss.boss=true;boss.health=100;boss.y=groundYAt(boss.z,7);boss.spitCooldown=2.2;enemies.current.push(boss);
+    const boss=makeEnemy(nextEnemyId.current++,6.0,0,"brute",0,true);boss.boss=true;boss.health=100;boss.y=groundYAt(boss.z,7);boss.spitCooldown=2.2;boss.spinTimer=0;boss.spinCooldown=3.8;enemies.current.push(boss);
     camera.position.set(0,8.4,9.4);camera.lookAt(0,1.7,0);
     if(orthoCamRef.current){orthoCamRef.current.position.set(0,8.4,9.4);orthoCamRef.current.lookAt(0,1.7,0);}
     onBossHealth(100,100);setEnemyVersion(v=>v+1);
@@ -1424,11 +1424,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       setEnemyVersion(v=>v+1);
     }else{
       // Unarmed punch — original mechanic preserved + extra blood splatter
-      e.health--;if(e.boss)onBossHealth(e.health,100);
+      const punchDmg=phase===7&&e.boss?3:1;
+      e.health=Math.max(0,e.health-punchDmg);if(e.boss)onBossHealth(e.health,100);
       e.vx=attackDirection.current.x*3.2;
       e.vz=attackDirection.current.z*3.2;
       e.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
-      spawnGore(e.x,1.15,e.z,e.health<=0?16:10,4.0);
+      spawnGore(e.x,groundYAt(e.z)+1.15,e.z,e.health<=0?16:10,4.0);
       if(e.health<=0)kill(e);
     }
   };
@@ -1438,9 +1439,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const e=nearest(1.95,1.65,-0.25);
     if(!e)return;
     if(e.boss){
-      e.health=Math.max(0,e.health-1);onBossHealth(e.health,100);
+      const grabDmg=phase===7?10:1;
+      e.health=Math.max(0,e.health-grabDmg);onBossHealth(e.health,100);
       e.vx=attackDirection.current.x*1.2;e.vz=attackDirection.current.z*1.2;e.knocked=0.3;
-      spawnGore(e.x,1.8,e.z,8,2.8);
+      spawnGore(e.x,groundYAt(e.z)+1.8,e.z,8,2.8);
       if(e.health<=0){e.alive=false;e.bodyState="falling";addBloodPool(e.x,e.z,1.2);onKill();onScore(100);}
       setEnemyVersion(v=>v+1);grabCooldown.current=0.55;return;
     }
@@ -1476,8 +1478,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     attackCooldown.current=0.68;motion.current.attackTime=0.58;motion.current.attackStyle=style;motion.current.attackProgress=0;motion.current.specialMove=style;
     const target=nearest(2.15,1.15,-0.1);
     if(!target)return;
-    if(target.kind==="brute"&&target.health>1){target.health-=1;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*4.2;target.vz=attackDirection.current.z*4.2;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,0.55,target.z,14,4.5);setEnemyVersion(v=>v+1);return;}
-    if(target.boss)onBossHealth(0,100);target.alive=false;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
+    const sweepDmg=phase===7&&target.boss?3:1;
+    if((target.kind==="brute"||target.boss)&&target.health>sweepDmg){target.health-=sweepDmg;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*4.2;target.vz=attackDirection.current.z*4.2;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,groundYAt(target.z)+0.55,target.z,14,4.5);setEnemyVersion(v=>v+1);return;}
+    if(target.boss)onBossHealth(0,100);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
     target.vx=attackDirection.current.x*3.6;target.vz=attackDirection.current.z*3.6;target.vy=1.2;
     spawnGore(target.x,0.55,target.z,20,5.0);addBloodPool(target.x,target.z,0.85);onKill();onScore(100);setEnemyVersion(v=>v+1);
   };
@@ -1495,7 +1498,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const target=nearest(2.15,1.35,-0.2);
     if(!target){breakNearbyGrave();return;}
     const headH=target.kind==="crawler"?1.05:target.kind==="brute"?1.95:1.65;
-    if(target.boss){target.health=Math.max(0,target.health-1);onBossHealth(target.health,100);target.vx=attackDirection.current.x*1.2;target.vz=attackDirection.current.z*1.2;spawnGore(target.x,2.0,target.z,8,2.8);if(target.health<=0){target.alive=false;target.bodyState="falling";addBloodPool(target.x,target.z,1.2);onKill();onScore(150);}setEnemyVersion(v=>v+1);return;}
+    if(target.boss){const kickDmg=phase===7?3:1;target.health=Math.max(0,target.health-kickDmg);onBossHealth(target.health,100);target.vx=attackDirection.current.x*1.2;target.vz=attackDirection.current.z*1.2;target.knocked=0.22;spawnGore(target.x,groundYAt(target.z)+2.0,target.z,8,2.8);if(target.health<=0){target.alive=false;target.bodyState="falling";addBloodPool(target.x,target.z,1.2);onKill();onScore(150);}setEnemyVersion(v=>v+1);return;}
     if(target.kind==="brute"&&target.health>1){
       target.health-=1;
       target.vx=attackDirection.current.x*4.4;
@@ -1562,7 +1565,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     lastActions.current={attack:attackHeld,grab:c.grab,jump:c.jump,crouch:c.crouch,pickup:c.pickup,slide:c.slide,sweep:c.sweep,superJump:c.superJump,escorrao:c.escorrao,headKick:c.headKick,superPunch:c.superPunch};
     attackCooldown.current=Math.max(0,attackCooldown.current-dt);grabCooldown.current=Math.max(0,grabCooldown.current-dt);slideCooldown.current=Math.max(0,slideCooldown.current-dt);
     motion.current.slideTime=Math.max(0,(motion.current.slideTime??0)-dt);specialJumpCooldown.current=Math.max(0,specialJumpCooldown.current-dt);escorraoCooldown.current=Math.max(0,escorraoCooldown.current-dt);
-    if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;motion.current.moving=false;motion.current.actionProgress=combo.elapsed/combo.duration;motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed%0.52)/0.52,0,1);const hitTimes=[0.32,0.82,1.32];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.35,1.65,-0.25);if(target){if(target.kind==="brute"&&target.health>1){target.health-=1;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{if(target.boss)onBossHealth(0,100);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
+    if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;motion.current.moving=false;motion.current.actionProgress=combo.elapsed/combo.duration;motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed%0.52)/0.52,0,1);const hitTimes=[0.32,0.82,1.32];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.35,1.65,-0.25);if(target){const spDmg=phase===7&&target.boss?3:1;if((target.kind==="brute"||target.boss)&&target.health>spDmg){target.health-=spDmg;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,groundYAt(target.z)+1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{if(target.boss)onBossHealth(0,100);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
     if(objectAction.current){const action=objectAction.current;action.elapsed+=dt;const duration=action.kind==="pickup"?0.88:0.78;motion.current.actionProgress=THREE.MathUtils.clamp(action.elapsed/duration,0,1);motion.current.moving=false;
       if(action.kind==="pickup"&&!action.attached&&action.elapsed>=0.43){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item){item.held=true;heldThrowable.current=item.id;setHeldThrowableKind(item.kind);action.attached=true;setEnemyVersion(v=>v+1);}else{objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
       if(action.kind==="throw"&&!action.released&&action.elapsed>=0.36){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item&&player.current){const dir=attackDirection.current;item.held=false;item.thrown=true;item.age=0;item.x=player.current.position.x+dir.x*0.78-dir.z*0.12;item.y=groundYAt(player.current.position.z)+1.2+motion.current.jumpHeight;item.z=player.current.position.z+dir.z*0.78+dir.x*0.12;item.vx=dir.x*10.5;item.vy=4.2;item.vz=dir.z*10.5;}heldThrowable.current=null;setHeldThrowableKind(null);action.released=true;setEnemyVersion(v=>v+1);}
@@ -1701,11 +1704,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         escorraoHitIds.current.add(e.id);
         hits++;
         e.vx=sx*0.72;e.vz=sz*0.72;e.vy=1.1;e.fall=fallDir;e.knocked=0.85;
-        if(e.kind==="brute"&&e.health>1){
-          e.health-=1;if(e.boss)onBossHealth(e.health,100);
-          spawnGore(e.x,0.75,e.z,14,4.5);
+        const escDmg=phase===7&&e.boss?3:1;
+        if((e.kind==="brute"||e.boss)&&e.health>escDmg){
+          e.health-=escDmg;if(e.boss)onBossHealth(e.health,100);
+          spawnGore(e.x,groundYAt(e.z)+0.75,e.z,14,4.5);
         }else{
-          if(e.boss)onBossHealth(0,100);if(e.boss)onBossHealth(0,100);e.alive=false;e.bodyState="falling";e.knocked=0.65;
+          if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;
           addBloodPool(e.x,e.z,0.95);spawnGore(e.x,0.55,e.z,18,4.8);
           onKill();onScore(100);
         }
@@ -1731,18 +1735,19 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         jumpKickHitIds.current.add(e.id);
         hits++;
         e.vx=fx*4.6;e.vz=fz*4.6;e.vy=1.3;e.fall=fallDir;
-        if(e.kind==="brute"&&e.health>1){
-          e.health-=1;if(e.boss)onBossHealth(e.health,100);
-          spawnGore(e.x,1.05,e.z,14,4.6);
+        const jkDmg=phase===7&&e.boss?3:1;
+        if((e.kind==="brute"||e.boss)&&e.health>jkDmg){
+          e.health-=jkDmg;if(e.boss)onBossHealth(e.health,100);
+          spawnGore(e.x,groundYAt(e.z)+1.05,e.z,14,4.6);
         }else{
-          e.alive=false;e.bodyState="falling";e.knocked=0.65;
+          if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;
           addBloodPool(e.x,e.z,0.95);spawnGore(e.x,1.0,e.z,20,5.2);
           onKill();onScore(100);
         }
       }
       if(hits)setEnemyVersion(v=>v+1);
     }
-    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}if(count)setEnemyVersion(v=>v+1);}}}
+    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;if(e.boss&&phase===7&&e.health>10){e.health-=10;onBossHealth(e.health,100);e.knocked=0.35;spawnGore(e.x,groundYAt(e.z)+0.8,e.z,16,4.8);}else{if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}}if(count)setEnemyVersion(v=>v+1);}}}
     if(pipeCombo.current){
       const combo=pipeCombo.current;
       combo.elapsed+=dt;
@@ -1865,21 +1870,17 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     }
 
     if(phase===6&&player.current){
-      const hangingTreeIds=[1,4,7,10,13];
-      for(const treeIndex of hangingTreeIds){
-        if(fallenTreeMonsters.has(treeIndex))continue;
-        const treeX=-39+treeIndex*7.35+(treeIndex%3-1)*1.15;
-        const treeZ=-3.15-(treeIndex%4)*0.42;
-        if(Math.hypot(player.current.position.x-treeX,player.current.position.z-treeZ)<2.65){
-          const variant=(treeIndex*7+3)%11;
-          const treeScale=0.78+(treeIndex%4)*0.12;
-          const treeHeight=(5.3+(variant%4)*0.58)*treeScale;
-          const monster=makeEnemy(nextEnemyId.current++,treeX,treeZ,treeIndex%3===0?"brute":treeIndex%2===0?"spitter":"crawler",treeIndex*1.7,true);
-          monster.y=groundYAt(treeZ,6)+treeHeight*0.76-1.3;
+      for(const spec of CEMETERY_HANGING_TREES){
+        if(fallenTreeMonsters.has(spec.treeIndex))continue;
+        const {treeX,treeZ,attachX,attachY,attachZ}=getCemeteryTreeAttachPoint(spec);
+        if(Math.hypot(player.current.position.x-treeX,player.current.position.z-treeZ)<2.8){
+          const monster=makeEnemy(nextEnemyId.current++,attachX,attachZ,spec.kind,spec.treeIndex*1.7,true);
+          monster.y=groundYAt(attachZ,6)+Math.max(0.5,attachY-1.45);
           monster.vy=-0.45;
+          monster.stickRot=spec.hangMode==="feet"?Math.PI:0;
           monster.bodyState="treeDrop";
           enemies.current.push(monster);
-          setFallenTreeMonsters(current=>{const next=new Set(current);next.add(treeIndex);return next;});
+          setFallenTreeMonsters(current=>{const next=new Set(current);next.add(spec.treeIndex);return next;});
           setEnemyVersion(v=>v+1);
         }
       }
@@ -2189,13 +2190,19 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
       e.animation+=dt*(e.kind==="crawler"?8:e.kind==="brute"?3.2:5);
       e.spitCooldown=Math.max(0,e.spitCooldown-dt);
+      e.spinCooldown=Math.max(0,e.spinCooldown-dt);
       if(e.knocked>0){
         e.knocked=Math.max(0,e.knocked-dt);e.x+=e.vx*dt;e.z+=e.vz*dt;
         e.vx*=Math.max(0,1-dt*3.8);e.vz*=Math.max(0,1-dt*3.8);
         const progress=1-e.knocked/1.25;
-        group.rotation.z=e.fall*Math.min(1,progress*1.8)*1.48;
-        group.position.y=groundYAt(e.z)+Math.max(0.035,Math.sin(progress*Math.PI)*0.16);
-        if(e.knocked<=0)kill(e);
+        if(e.boss){
+          group.rotation.z=e.fall*Math.sin(progress*Math.PI)*0.22;
+          group.position.y=groundYAt(e.z);
+        }else{
+          group.rotation.z=e.fall*Math.min(1,progress*1.8)*1.48;
+          group.position.y=groundYAt(e.z)+Math.max(0.035,Math.sin(progress*Math.PI)*0.16);
+        }
+        if(e.knocked<=0&&e.health<=0)kill(e);
       }else{
         group.rotation.z=THREE.MathUtils.damp(group.rotation.z,0,8,dt);
         if(Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08){
@@ -2223,6 +2230,36 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             }
             group.rotation.y=THREE.MathUtils.damp(group.rotation.y,Math.atan2(dxPlayer,dzPlayer),6,dt);
           }
+        }else if(phase===7&&e.boss){
+          const dxPlayer=px-e.x,dzPlayer=pz-e.z;
+          const distPlayer=Math.hypot(dxPlayer,dzPlayer);
+          if(!e.activated&&distPlayer<24)e.activated=true;
+          if(e.activated){
+            if(e.spinTimer>0){
+              e.spinTimer=Math.max(0,e.spinTimer-dt);
+              if(distPlayer>0.85){
+                const step=Math.min(distPlayer-0.85,2.4*dt);
+                e.x+=(dxPlayer/distPlayer)*step;
+                e.z+=(dzPlayer/distPlayer)*step;
+              }
+              group.rotation.y+=dt*16.5;
+              if(e.spinTimer<=0){
+                e.spinCooldown=4.2;
+                setEnemyVersion(v=>v+1);
+              }
+            }else{
+              if(e.spinCooldown<=0&&distPlayer<7.5){
+                e.spinTimer=1.9;
+                e.spitCooldown=Math.max(e.spitCooldown,1.4);
+                setEnemyVersion(v=>v+1);
+              }else if(distPlayer>1.15){
+                const step=Math.min(distPlayer-1.15,1.35*dt);
+                e.x+=(dxPlayer/distPlayer)*step;
+                e.z+=(dzPlayer/distPlayer)*step;
+              }
+              group.rotation.y=THREE.MathUtils.damp(group.rotation.y,Math.atan2(dxPlayer,dzPlayer),6,dt);
+            }
+          }
         }else{
           const dxPlayer=px-e.x,dzPlayer=pz-e.z;
           const distPlayer=Math.hypot(dxPlayer,dzPlayer);
@@ -2238,18 +2275,25 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }
         group.position.y=groundYAt(e.z)+(e.kind==="crawler"?Math.abs(Math.sin(e.animation))*0.035:Math.sin(e.animation*2)*0.025);
       }
-      // Spitters guard the mansion entrance in Phase 1 and fire down the hallway in Phase 3.
-      if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||(phase===3&&e.kind==="spitter"&&Math.abs(e.x)<2.9))&&e.activated&&e.spitCooldown<=0){
+      // Spitters guard the mansion entrance in Phase 1, fire down the hallway in Phase 3, and the Cave Boss spits slime balls in Phase 7.
+      if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||(phase===3&&e.kind==="spitter"&&Math.abs(e.x)<2.9)||(phase===7&&e.boss&&e.spinTimer<=0))&&e.activated&&e.spitCooldown<=0){
         const dx=px-e.x,dz=pz-e.z,distance=Math.hypot(dx,dz);
-        if(distance>3.2&&distance<14.5){
+        const minDist=phase===7?2.4:3.2;
+        const maxDist=phase===7?22:14.5;
+        if(distance>minDist&&distance<maxDist){
           const flight=0.82;
-          const startX=e.x+Math.sign(dx)*0.22,startY=1.72,startZ=e.z+Math.sign(dz)*0.22;
+          const dirX=dx/Math.max(0.001,distance);
+          const dirZ=dz/Math.max(0.001,distance);
+          const startX=e.x+(phase===7?dirX*0.85:Math.sign(dx)*0.22);
+          const startY=phase===7?groundYAt(e.z)+3.2:1.72;
+          const startZ=e.z+(phase===7?dirZ*0.85:Math.sign(dz)*0.22);
+          const targetY=groundYAt(pz)+0.08;
           spitProjectiles.current.push({
             id:nextEffectId.current++,x:startX,y:startY,z:startZ,
-            vx:(px-startX)/flight,vy:(0.08-startY+4.9*flight*flight)/flight,
+            vx:(px-startX)/flight,vy:(targetY-startY+4.9*flight*flight)/flight,
             vz:(pz-startZ)/flight,age:0
           });
-          e.spitCooldown=phase===3?2.95:2.65;
+          e.spitCooldown=phase===3?2.95:phase===7?2.8:2.65;
           setEnemyVersion(v=>v+1);
         }
       }
@@ -2263,13 +2307,14 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.z=THREE.MathUtils.clamp(e.z,-38.0,28.5);
       }else if(phase===1||phase===5||phase===6||phase===7){
         const enemyDepthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
-        e.x=THREE.MathUtils.clamp(e.x,-32.0,65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
+        e.x=THREE.MathUtils.clamp(e.x,phase===7?-12.8:-32.0,phase===7?12.8:65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
       }else{
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
       }
       group.position.x=e.x;group.position.z=e.z;
       const contactDistance=player.current?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
-      if(e.alive&&e.activated&&e.bodyState==="alive"&&contactDistance<1.12){
+      const contactReach=phase===7&&e.boss?(e.spinTimer>0?2.15:1.38):1.12;
+      if(e.alive&&e.activated&&e.bodyState==="alive"&&contactDistance<contactReach){
         damageRick();
         if(player.current){
           const pushX=player.current.position.x-e.x,pushZ=player.current.position.z-e.z;
@@ -2337,36 +2382,41 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       projectile.y+=projectile.vy*dt;
       projectile.z+=projectile.vz*dt;
       projectile.vy-=9.8*dt;
-      if(spitHitCooldown.current<=0&&player.current&&projectile.y<(motion.current.crouch?0.72:1.35)+motion.current.jumpHeight&&projectile.y>=motion.current.jumpHeight&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.62){
+      const projFloor=groundYAt(projectile.z)+0.08;
+      const playerFloor=player.current?groundYAt(player.current.position.z):0;
+      if(spitHitCooldown.current<=0&&player.current&&projectile.y<playerFloor+(motion.current.crouch?0.72:1.35)+motion.current.jumpHeight&&projectile.y>=playerFloor+motion.current.jumpHeight&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.68){
         const hitX=player.current.position.x-projectile.x;
         const hitZ=player.current.position.z-projectile.z;
         const hitLength=Math.max(0.001,Math.hypot(hitX,hitZ));
         if(phase===3){
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.6,-2.76,2.76);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.6,-38.2,29.1);
+        }else if(phase===7){
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.85,-12.8,12.8);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.85,-5.15,5.15);
         }else{
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.9,-25.5,63.8);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.9,-1.35,1.35);
         }
         spitHitCooldown.current=1.15;
         damageRick();
-        projectile.y=0.08;
+        projectile.y=projFloor;
       }
       const mesh=spitGroups.current[projectile.id];
-      if(mesh)mesh.position.set(projectile.x,Math.max(0.08,projectile.y),projectile.z);
-      if(projectile.y<=0.08){
+      if(mesh)mesh.position.set(projectile.x,Math.max(projFloor,projectile.y),projectile.z);
+      if(projectile.y<=projFloor){
         spitSplashes.current.push({id:projectile.id,x:projectile.x,z:projectile.z,age:0});
         landedSpit=true;
       }
     });
-    const activeSpits=spitProjectiles.current.filter(p=>p.y>0.08&&p.age<2.2);
+    const activeSpits=spitProjectiles.current.filter(p=>p.y>groundYAt(p.z)+0.08&&p.age<2.2);
     if(activeSpits.length!==spitProjectiles.current.length)landedSpit=true;
     spitProjectiles.current=activeSpits;
     spitSplashes.current.forEach(splash=>{
       splash.age+=dt;
       const mesh=splashGroups.current[splash.id];
       if(mesh){
-        mesh.position.set(splash.x,0.045,splash.z);
+        mesh.position.set(splash.x,groundYAt(splash.z)+0.045,splash.z);
         const spread=1+Math.min(1,splash.age*3)*0.55;
         mesh.scale.set(spread,0.22,spread);
       }
@@ -2384,11 +2434,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }else if(item.thrown){
         item.age+=dt;item.x+=item.vx*dt;item.y+=item.vy*dt;item.z+=item.vz*dt;
         item.vy-=10.5*dt;item.vx*=Math.max(0,1-dt*0.12);item.vz*=Math.max(0,1-dt*0.12);
-        const hit=enemies.current.find(e=>e.alive&&Math.hypot(e.x-item.x,e.z-item.z)<0.82&&item.y<groundYAt(e.z)+2.15);
+        const hit=enemies.current.find(e=>e.alive&&Math.hypot(e.x-item.x,e.z-item.z)<(e.boss?1.45:0.82)&&item.y<groundYAt(e.z)+(e.boss?3.8:2.15));
         if(hit){
-          if(hit.boss){hit.health=Math.max(0,hit.health-15);onBossHealth(hit.health,100);}
+          if(hit.boss){hit.health=Math.max(0,hit.health-(phase===7?10:1));onBossHealth(hit.health,100);}
           else hit.health-=hit.kind==="brute"?1:2;
-          hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=0.75;
+          hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=hit.boss?0.35:0.75;
           spawnGore(hit.x,groundYAt(hit.z)+0.9,hit.z,10,3.8);
           if(hit.health<=0){if(hit.boss)onBossHealth(0,100);hit.alive=false;hit.bodyState="falling";addBloodPool(hit.x,hit.z,hit.boss?1.2:0.9);onKill();onScore(100);}
           item.thrown=false;item.age=99;throwableChanged=true;setEnemyVersion(v=>v+1);
@@ -2564,8 +2614,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       </mesh>
     ))}
 
-    {enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,Math.PI]:undefined} scale={e.boss?(phase===7?1.38:2.15):1}>
-      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<60}/>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
+    {enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,e.stickRot]:undefined} scale={e.boss?(phase===7?1.38:2.15):1}>
+      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
       {e.boss&&phase!==7&&<group>
         <mesh position={[-0.42,0.52,0.2]} rotation={[0.2,0.3,0.4]}><boxGeometry args={[0.34,0.42,0.3]}/><meshStandardMaterial color="#6b4842" roughness={0.9}/></mesh>
         <mesh position={[0.46,0.78,-0.08]} rotation={[0.4,0.1,-0.3]}><boxGeometry args={[0.28,0.5,0.26]}/><meshStandardMaterial color="#8a6251" roughness={0.9}/></mesh>
@@ -2610,7 +2660,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       <mesh scale={[0.16,0.19,0.16]} castShadow><sphereGeometry args={[1,16,12]}/><meshPhysicalMaterial color="#78d51d" emissive="#2e6508" emissiveIntensity={0.42} roughness={0.16} clearcoat={1}/></mesh>
       <mesh position={[0,-0.12,0]} scale={[0.11,0.16,0.11]}><sphereGeometry args={[1,12,10]}/><meshStandardMaterial color="#b4ed38" roughness={0.12}/></mesh>
     </group>)}
-    {spitSplashes.current.map(s=><group key={s.id} ref={node=>{splashGroups.current[s.id]=node;}} position={[s.x,0.045,s.z]}>
+    {spitSplashes.current.map(s=><group key={s.id} ref={node=>{splashGroups.current[s.id]=node;}} position={[s.x,groundYAt(s.z)+0.045,s.z]}>
       <mesh rotation={[-Math.PI/2,0,0]}><circleGeometry args={[0.42,20]}/><meshPhysicalMaterial color="#6fbd19" emissive="#254d08" emissiveIntensity={0.25} roughness={0.2} transparent opacity={0.88}/></mesh>
       <mesh position={[0,0.035,0]} scale={[0.7,0.18,0.7]}><sphereGeometry args={[0.38,16,10]}/><meshStandardMaterial color="#9bd72b" roughness={0.2}/></mesh>
     </group>)}
@@ -2648,7 +2698,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
   const [hearts,setHearts]=useState(5);const hitsTakenRef=useRef(0);const rickDeadRef=useRef(false);
-  const [bossHealth,setBossHealth]=useState({health:40,max:40});
+  const [bossHealth,setBossHealth]=useState({health:100,max:100});
   const handleRickHit=()=>{if(rickDeadRef.current)return;hitsTakenRef.current=Math.min(5,hitsTakenRef.current+1);setHearts(5-hitsTakenRef.current);if(hitsTakenRef.current>=5){rickDeadRef.current=true;onRickDeath();}};
   const handleKill=()=>{energyRef.current=Math.min(100,energyRef.current+12);setEnergy(energyRef.current);onKill();};
   const spendEnergy=(amount:number)=>{if(energyRef.current<amount)return false;energyRef.current-=amount;setEnergy(energyRef.current);return true;};
@@ -2877,7 +2927,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
         {energy>=34&&<button type="button" className="action-button action-special" aria-label="Super pulo" onPointerDown={press("superJump")} onPointerUp={release("superJump")} onPointerCancel={release("superJump")} onPointerLeave={release("superJump")}>SUPER PULO</button>}
         {energy>=100&&<button type="button" className="action-button action-super-punch" aria-label="Super sequência de três socos" onPointerDown={press("superPunch")} onPointerUp={release("superPunch")} onPointerCancel={release("superPunch")} onPointerLeave={release("superPunch")}>SUPER SOCO</button>}
         {energy>=67&&<button type="button" className="action-button action-special" aria-label="Escorão" onPointerDown={press("escorrao")} onPointerUp={release("escorrao")} onPointerCancel={release("escorrao")} onPointerLeave={release("escorrao")}>ESCORÃO</button>}
-        <button type="button" className="action-button action-headkick" aria-label="Chutar cabeça" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTAR CABEÇA</button>
+        <button type="button" className="action-button action-headkick" aria-label="Chute" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTE</button>
         <button type="button" className="action-button action-slide" aria-label="Deslizar" onPointerDown={press("slide")} onPointerUp={release("slide")} onPointerCancel={release("slide")} onPointerLeave={release("slide")}>DESLIZAR</button>
         <button type="button" className="action-button action-sweep" aria-label="Rasteira" onPointerDown={press("sweep")} onPointerUp={release("sweep")} onPointerCancel={release("sweep")} onPointerLeave={release("sweep")}>RASTEIRA</button>
       </>}
