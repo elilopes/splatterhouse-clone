@@ -437,7 +437,7 @@ function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React
       {Array.from({length:9},(_,i)=><mesh key={i} position={[0,0.35+i*0.36,4.1-i*0.62]}><boxGeometry args={[0.13,0.72,0.13]}/><meshStandardMaterial color={wood}/></mesh>)}
     </group>)}
     {/* Secret-garden cabinet and concealed passage, opened with E/G when nearby. */}
-    <group position={[13.0,0,-15.25]}>
+    <group position={[-16.0,0,13.0]} rotation={[0,Math.PI/2,0]}>
       {!secretGardenOpen?<group>
         <mesh position={[0,1.65,0]} castShadow><boxGeometry args={[2.3,3.25,0.48]}/><meshStandardMaterial color="#38251c" roughness={0.92}/></mesh>
         <mesh position={[-0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
@@ -577,6 +577,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const secretGardenOpen=useRef(false);
   const brokenHallFurniture=useRef(new Set<"sofa"|"chairA"|"chairB">());
   const [hallPropsVersion,setHallPropsVersion]=useState(0);
+  const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
+  const secretCabinetHintVisible=useRef(false);
   const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
   const checkHallFurnitureImpact=(x:number,z:number)=>{
     if(phase!==2)return;
@@ -612,6 +614,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     rickReadyFrames.current=0;
     onStageLoading();
     setPhase(2);onStageChange(2);
+    secretGardenOpen.current=false;
+    brokenHallFurniture.current.clear();
+    secretCabinetHintVisible.current=false;
+    setShowSecretCabinetHint(false);
+    setHallPropsVersion(v=>v+1);
     player.current.position.set(0,0,9);
     player.current.rotation.set(0,0,0);
     player.current.visible=true;
@@ -1406,12 +1413,14 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
 
   useEffect(()=>{
-    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();if(k==="k"&&phase!==3)doGrab();if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="z")doSpecialStrike("sweep");if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if(k==="e"){if(phase===2&&player.current&&Math.hypot(player.current.position.x-13.0,player.current.position.z+15.2)<2.0&&!secretGardenOpen.current){secretGardenOpen.current=true;setHallPropsVersion(v=>v+1);}else doPickup();}if(k==="g")doPickup();if(k==="v"&&phase===3){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&phase===3&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
+    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();if(k==="k"&&phase!==3)doGrab();if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="z")doSpecialStrike("sweep");if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if(k==="e"){if(phase===2&&player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<2.6&&!secretGardenOpen.current){secretGardenOpen.current=true;secretCabinetHintVisible.current=false;setShowSecretCabinetHint(false);setHallPropsVersion(v=>v+1);}else doPickup();}if(k==="g")doPickup();if(k==="v"&&phase===3){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&phase===3&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
     const up=(e:KeyboardEvent)=>keys.current.delete(e.key.toLowerCase());
     window.addEventListener("keydown",down);window.addEventListener("keyup",up);return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
   });
 
   useFrame((_,dt)=>{
+    const nearSecretCabinet=phase===2&&!secretGardenOpen.current&&!!player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<3.2;
+    if(secretCabinetHintVisible.current!==nearSecretCabinet){secretCabinetHintVisible.current=nearSecretCabinet;setShowSecretCabinetHint(nearSecretCabinet);}
     if(!rickVisibleSent.current&&player.current&&player.current.visible&&(phase!==3||camera===perspCamRef)){
       rickReadyFrames.current+=1;
       if(rickReadyFrames.current>=3){
@@ -1529,7 +1538,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             const sofa=!brokenHallFurniture.current.has("sofa")&&((x+10.2)/2.45)**2+((z-1.8)/1.22)**2<1;
             const chairA=!brokenHallFurniture.current.has("chairA")&&Math.hypot(x-8.4,z-4.8)<0.92;
             const chairB=!brokenHallFurniture.current.has("chairB")&&Math.hypot(x+7.8,z+7.1)<0.88;
-            const cabinet=!secretGardenOpen.current&&Math.abs(x-13.0)<1.25&&z<-14.1&&z>-16.5;
+            const cabinet=!secretGardenOpen.current&&Math.abs(x+16.0)<0.72&&Math.abs(z-13.0)<1.42;
             const gardenWall=!secretGardenOpen.current&&Math.abs(x-13.0)<2.8&&z<-17.2;
             return py<0.55&&(sofa||chairA||chairB||cabinet||gardenWall);
           };
@@ -2645,6 +2654,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
       <button type="button" className="hd-zoom-readout" aria-label="Redefinir zoom" onClick={()=>setHDZoom(1)}>{Math.round(zoomDisplay*100)}%</button>
       <button type="button" className="hd-zoom-btn" aria-label="Aproximar câmera" disabled={zoomDisplay>=2.39} onClick={()=>setHDZoom(zoomTargetRef.current+0.2)}>+</button>
     </div>}
+    {showSecretCabinetHint&&<div className="secret-cabinet-hint" role="status"><strong>ARMÁRIO SECRETO</strong><span>Pressione <b>E</b> para abrir</span></div>}
     <div className="rick-energy-hud" role="progressbar" aria-label="Energia de Rick" aria-valuemin={0} aria-valuemax={100} aria-valuenow={energy}>
       <span className="rick-energy-label">ENERGIA</span>
       <div className="rick-energy-track">
