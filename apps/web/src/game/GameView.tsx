@@ -474,7 +474,8 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
       <mesh position={[0,0.63,-0.43]}><boxGeometry args={[1.12,1.12,0.16]}/><meshStandardMaterial color="#3b261e" roughness={0.94}/></mesh>
       {[-1,1].map(x=><mesh key={x} position={[x*0.46,-0.58,0.38]} rotation={[0,0,-0.12]}><boxGeometry args={[0.13,1.05,0.13]}/><meshStandardMaterial color="#39251b"/></mesh>)}
       {[-1,1].map(x=><mesh key={"rear-"+x} position={[x*0.46,-0.58,-0.39]}><boxGeometry args={[0.13,1.05,0.13]}/><meshStandardMaterial color="#39251b"/></mesh>)}
-    </group>
+    </group>}
+    {brokenHallFurniture.current.has("chairA")&&Array.from({length:8},(_,i)=><mesh key={"chairA-debris-"+i} position={[8.4+(i%4)*0.4,0.1,4.8+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#503526"/></mesh>)}
     {!brokenHallFurniture.current.has("chairB")&&<group position={[-7.8,0.16,-7.1]} rotation={[0.12,-0.28,-0.92]}>
       <mesh position={[0,0,0]}><boxGeometry args={[1.12,0.18,1.02]}/><meshStandardMaterial color="#60402c" roughness={0.95}/></mesh>
       <mesh position={[0,0.62,-0.42]}><boxGeometry args={[1.1,1.1,0.16]}/><meshStandardMaterial color="#493021" roughness={0.95}/></mesh>
