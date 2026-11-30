@@ -67,7 +67,7 @@ export function UndergroundDungeon() {
     <Stone position={[0,-0.35,0]} scale={[140,0.7,16]} color="#29272a"/>
     <Stone position={[0,6.35,0]} scale={[140,0.65,16]} color="#17171b"/>
     <Stone position={[0,2.7,-7.7]} scale={[140,5.7,0.9]} color="#302b30"/>
-    <Stone position={[0,2.7,7.7]} scale={[110,5.7,0.9]} color="#302b30"/>
+    {/* Entrada frontal aberta: a câmera lateral fica no lado +Z e precisa enxergar a masmorra. */}
     {Array.from({length:8},(_,i)=><group key={i} position={[-35+Math.floor(i/2)*17,(0),i%2?-4.8:4.8]}>
       <mesh position={[0,1.65,0]}><cylinderGeometry args={[0.62,0.82,3.3,7]}/><meshStandardMaterial color="#51494d" roughness={1}/></mesh>
       <mesh position={[0,3.35,0]}><cylinderGeometry args={[0.95,0.95,0.28,7]}/><meshStandardMaterial color="#77686b"/></mesh>
