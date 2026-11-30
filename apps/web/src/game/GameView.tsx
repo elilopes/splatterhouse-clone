@@ -2253,8 +2253,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           e.x=THREE.MathUtils.clamp(e.x,-2.85,2.85);
         }
         e.z=THREE.MathUtils.clamp(e.z,-38.0,28.5);
-      }else if(phase===1||phase===5||phase===6){
-        const enemyDepthLimit=phase===5?5.45:phase===6?5.35:1.35;
+      }else if(phase===1||phase===5||phase===6||phase===7){
+        const enemyDepthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
         e.x=THREE.MathUtils.clamp(e.x,-32.0,65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
       }else{
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
@@ -2266,8 +2266,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         if(player.current){
           const pushX=player.current.position.x-e.x,pushZ=player.current.position.z-e.z;
           const pushLength=Math.max(0.001,Math.hypot(pushX,pushZ));
-          const minX=phase===3?-2.76:phase===1||phase===5||phase===6?-32.0:phase===2?-15.1:-15.5;
-          const maxX=phase===3?2.76:phase===1||phase===5||phase===6?65.0:phase===2?15.1:15.5;
+          const minX=phase===3?-2.76:phase===1||phase===5||phase===6?-32.0:phase===7?-12.8:phase===2?-15.1:-15.5;
+          const maxX=phase===3?2.76:phase===1||phase===5||phase===6?65.0:phase===7?12.8:phase===2?15.1:15.5;
           const minZ=phase===1?-1.35:phase===3?-38.2:phase===2||phase===4?-19.5:-5.35;
           const maxZ=phase===1?1.35:phase===3?29.1:phase===2||phase===4?25.5:5.35;
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+pushX/pushLength*0.48,minX,maxX);
@@ -2505,12 +2505,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         lastTpsHud.current=nextHud;
         onTpsHudUpdate(nextHud);
       }
-    }else if(phase===1||phase===5||phase===6){
-      const cameraTargetX=phase===6?Math.max(camera.position.x,targetX):targetX;
-      camera.position.x=THREE.MathUtils.damp(camera.position.x,cameraTargetX,3.8,dt);
-      camera.position.z=18;
-      camera.position.y=4.6;
-      camera.lookAt(camera.position.x,3.2,0);
+    }else if(phase===1||phase===5||phase===6||phase===7){
+      const cameraTargetX=phase===6?Math.max(camera.position.x,targetX):phase===7?0:targetX;
+      camera.position.x=THREE.MathUtils.damp(camera.position.x,cameraTargetX,phase===7?6:3.8,dt);
+      camera.position.z=phase===7?19:18;
+      camera.position.y=phase===7?6.4:4.6;
+      camera.lookAt(camera.position.x,phase===7?3.0:3.2,0);
     }else if(hdPhase2ZoomActive){
       const zoomLevel=THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4);
       const focus=THREE.MathUtils.clamp((zoomLevel-1)/1.4,0,1);
