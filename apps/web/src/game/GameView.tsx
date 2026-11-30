@@ -94,6 +94,7 @@ type WorldProps = Omit<Props, "graphicsQuality"> & {
   onStageLoading:()=>void;
   spendEnergy:(amount:number)=>boolean;
   onHeldThrowableChange:(kind:ThrowableKind|null)=>void;
+  onSecretCabinetHintChange:(visible:boolean)=>void;
 };
 type PipeAttackStyle = "bat" | "overhead";
 type PipeCombo = { steps:PipeAttackStyle[]; elapsed:number; stepIndex:number; hit:boolean };
@@ -349,18 +350,20 @@ function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React
   const wallOpacity=useRef(1);
   useFrame(()=>{
     const playerZ=player.current?.position.z??0;
-    const fade=THREE.MathUtils.smoothstep(playerZ,25.2,28.4);
-    const nextOpacity=THREE.MathUtils.lerp(1,0.16,fade);
+    const fade=THREE.MathUtils.smoothstep(playerZ,16.5,23.5);
+    const nextOpacity=THREE.MathUtils.lerp(1,0,fade);
+    if(frontWallGroup.current)frontWallGroup.current.visible=nextOpacity>0.02;
     if(Math.abs(nextOpacity-wallOpacity.current)<0.008)return;
     wallOpacity.current=nextOpacity;
     frontWallGroup.current?.traverse(child=>{
       if(!(child as THREE.Mesh).isMesh)return;
       const mesh=child as THREE.Mesh;
+      mesh.renderOrder=nextOpacity<0.999?2:0;
       const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
       materials.forEach(material=>{
         material.transparent=nextOpacity<0.999;
         material.opacity=nextOpacity;
-        material.depthWrite=nextOpacity>0.55;
+        material.depthWrite=nextOpacity>=0.999;
         material.needsUpdate=true;
       });
     });
@@ -379,7 +382,13 @@ function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React
       <mesh position={[0,7.2,35]}><boxGeometry args={[34,14.4,0.65]}/><meshStandardMaterial color="#211917" roughness={0.96}/></mesh>
       {[-13,-8,-3,3,8,13].map(x=><mesh key={"front-pilaster-"+x} position={[x,6.8,34.55]}><boxGeometry args={[0.42,13.5,0.35]}/><meshStandardMaterial color="#4a3429" roughness={0.88}/></mesh>)}
     </group>
-    <mesh position={[-17,7.2,8.5]}><boxGeometry args={[0.65,14.4,53]}/><meshStandardMaterial color="#2b201d" roughness={0.96}/></mesh>
+    {!secretGardenOpen
+      ? <mesh position={[-17,7.2,8.5]}><boxGeometry args={[0.65,14.4,53]}/><meshStandardMaterial color="#2b201d" roughness={0.96}/></mesh>
+      : <group>
+          <mesh position={[-17,7.2,-3.65]}><boxGeometry args={[0.65,14.4,28.7]}/><meshStandardMaterial color="#2b201d" roughness={0.96}/></mesh>
+          <mesh position={[-17,7.2,25.15]}><boxGeometry args={[0.65,14.4,19.7]}/><meshStandardMaterial color="#2b201d" roughness={0.96}/></mesh>
+          <mesh position={[-17,9.4,13.0]}><boxGeometry args={[0.65,10.0,4.6]}/><meshStandardMaterial color="#2b201d" roughness={0.96}/></mesh>
+        </group>}
     <mesh position={[17,7.2,8.5]}><boxGeometry args={[0.65,14.4,53]}/><meshStandardMaterial color="#2b201d" roughness={0.96}/></mesh>
     <mesh position={[0,14.2,8.5]}><boxGeometry args={[34,0.5,53]}/><meshStandardMaterial color="#120e0e" roughness={1}/></mesh>
 
@@ -499,27 +508,40 @@ function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React
         <mesh position={[0,0.12,0.02]}><boxGeometry args={[3.98,0.24,0.98]}/><meshStandardMaterial color="#302016" roughness={0.9}/></mesh>
         {[-1.42,1.42].map(x=><mesh key={x} position={[x,1.68,0.75]}><sphereGeometry args={[0.085,12,10]}/><meshStandardMaterial color="#c09a5c" metalness={0.62} roughness={0.3}/></mesh>)}
       </group>:<group position={[0,0,-0.15]}>
-        <mesh position={[0,3.2,-2.1]}><boxGeometry args={[5.5,6.4,0.12]}/><meshStandardMaterial color="#17251b" roughness={1}/></mesh>
-        <mesh position={[0,0.02,-4.1]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[7.4,10.5]}/><meshStandardMaterial color="#34502a" roughness={0.9}/></mesh>
-        {Array.from({length:25},(_,i)=>{
-          const x=-3.05+(i%5)*1.48+(Math.floor(i/5)%2)*0.28;
-          const z=-2.15-Math.floor(i/5)*1.82;
-          return <group key={"secret-plant-"+i} position={[x,0,z]} rotation={[0,(i*1.73)%6.28,0]} scale={0.82+(i%4)*0.12}>
+        <mesh position={[-1.45,1.65,-0.25]} rotation={[0,1.25,0]} castShadow><boxGeometry args={[0.92,3.05,0.08]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
+        <mesh position={[1.45,1.65,-0.25]} rotation={[0,-1.25,0]} castShadow><boxGeometry args={[0.92,3.05,0.08]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
+        <mesh position={[0,0.01,-0.55]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[4.6,1.3]}/><meshStandardMaterial color="#3b362b" roughness={0.95}/></mesh>
+        <mesh position={[0,0.012,-16.6]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[22.2,31.5]}/><meshStandardMaterial color="#34502a" roughness={0.9}/></mesh>
+        <mesh position={[0,0.018,-17.2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[16.5,25.5]}/><meshStandardMaterial color="#3a5730" roughness={0.92}/></mesh>
+        <mesh position={[0,0.024,-13.8]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[3.4,25.2]}/><meshStandardMaterial color="#484339" roughness={0.96}/></mesh>
+        <mesh position={[0,3.2,-32.3]}><boxGeometry args={[22.4,6.4,0.3]}/><meshStandardMaterial color="#17251b" roughness={1}/></mesh>
+        <mesh position={[11.1,2.4,-16.6]}><boxGeometry args={[0.3,4.8,31.6]}/><meshStandardMaterial color="#1a2c1e" roughness={1}/></mesh>
+        <mesh position={[-11.1,0.36,-16.6]}><boxGeometry args={[0.32,0.72,31.6]}/><meshStandardMaterial color="#233a27" roughness={0.95}/></mesh>
+        <pointLight position={[0,4.2,-7.0]} color="#88d498" intensity={1.9} distance={18}/>
+        <pointLight position={[-4.5,4.2,-17.5]} color="#9be0a6" intensity={1.9} distance={20}/>
+        <pointLight position={[4.5,4.2,-25.5]} color="#88d498" intensity={1.9} distance={20}/>
+        {Array.from({length:56},(_,i)=>{
+          const lx=-9.6+(i%8)*2.74;
+          const lz=-2.8-Math.floor(i/8)*4.35;
+          const onPath=Math.abs(lx)<2.15&&lz>-26.5;
+          return <group key={"secret-plant-"+i} position={[onPath?(lx<0?-3.1:3.1):lx,0,lz]} rotation={[0,(i*1.73)%6.28,0]} scale={0.85+(i%4)*0.14}>
             {i%4===0?<GardenFern variant={i}/>:<MansionGardenPlant variant={i}/>}
           </group>;
         })}
-        {Array.from({length:16},(_,i)=><group key={"garden-flower-"+i} position={[-2.8+(i%4)*1.82,0,-1.6-Math.floor(i/4)*2.45]} scale={0.72+(i%3)*0.16}>
-          <MansionGardenPlant variant={i*3}/>
-        </group>)}
+        {Array.from({length:28},(_,i)=>{
+          const bx=-8.8+(i%7)*2.9;
+          const bz=-3.4-Math.floor(i/7)*7.2;
+          return <group key={"garden-flower-"+i} position={[Math.abs(bx)<2.0?(bx<0?-2.6:2.6):bx,0,bz]} scale={0.78+(i%3)*0.16}>
+            <MansionGardenPlant variant={i*3}/>
+          </group>;
+        })}
+        {Array.from({length:30},(_,i)=>{
+          const rx=-9.2+(i%6)*3.65;
+          const rz=-4.0-Math.floor(i/6)*5.8;
+          return <mesh key={"garden-rock-"+i} position={[Math.abs(rx)<1.95?(rx<0?-2.45:2.45):rx,0.2,rz]} scale={[0.55,0.26,0.44]}><sphereGeometry args={[1,12,10]}/><meshStandardMaterial color="#4b5540"/></mesh>;
+        })}
       </group>}
     </group>
-    {secretGardenOpen&&<group position={[13.0,0,-21.3]}>
-      <mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[5.5,8.5]}/><meshStandardMaterial color="#3a5730"/></mesh>
-      {Array.from({length:18},(_,i)=><mesh key={"garden-rock-"+i} position={[-2.3+(i%6)*0.9,0.18,-3.1+Math.floor(i/6)*2.1]} scale={[0.45,0.22,0.36]}><sphereGeometry args={[1,12,10]}/><meshStandardMaterial color="#4b5540"/></mesh>)}
-      {Array.from({length:24},(_,i)=><group key={"open-garden-foliage-"+i} position={[-2.45+(i%6)*0.92,0.2,-3.55+Math.floor(i/6)*2.12]} scale={0.78+(i%3)*0.15}>
-        {i%3===0?<GardenFern variant={i+2}/>:<MansionGardenPlant variant={i+5}/>}
-      </group>)}
-    </group>}
     {/* Old, sagging sofa abandoned beside the carpet. */}
     {!brokenHallFurniture.has("sofa")&&<group position={[-10.2,0,1.8]} rotation={[0,0.18,0]}>
       <mesh position={[0,0.62,0]} castShadow><boxGeometry args={[3.8,0.55,1.35]}/><meshStandardMaterial color="#49302b" roughness={1}/></mesh>
@@ -582,7 +604,7 @@ function WeaponModel({ id }: {id:WeaponId}) {
   </group>;
 }
 
-function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange}:WorldProps) {
+function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange}:WorldProps) {
   const { camera, set, size } = useThree();
   const orthoCamRef=useRef<THREE.OrthographicCamera|null>(null);
   const perspCamRef=useMemo(()=>new THREE.PerspectiveCamera(56,16/9,0.1,140),[]);
@@ -633,13 +655,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const upperDeckAccess=useRef(false);
   const basementKeyCollected=useRef(false);
   const destroyedGraves=useRef(new Set<number>());
-  const phase6FurthestX=useRef(-30);
   const attackCooldown=useRef(0),grabCooldown=useRef(0),slideCooldown=useRef(0),jumpVelocity=useRef(0),grounded=useRef(true);const specialJumpActive=useRef(false),specialJumpVel=useRef({x:0,z:0}),specialJumpCooldown=useRef(0),escorraoCooldown=useRef(0),escorraoVel=useRef({x:0,z:0}),escorraoHitIds=useRef(new Set<number>()),jumpKickHitIds=useRef(new Set<number>());
   const [,setEnemyVersion]=useState(0);
   const secretGardenOpen=useRef(false);
   const brokenHallFurniture=useRef(new Set<"sofa"|"chairA"|"chairB">());
   const [hallPropsVersion,setHallPropsVersion]=useState(0);
-  const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
+  const setShowSecretCabinetHint=onSecretCabinetHintChange;
   const secretCabinetHintVisible=useRef(false);
   const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
   const checkHallFurnitureImpact=(x:number,z:number)=>{
@@ -665,8 +686,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     }
   },[camera]);
 
-  const placeThrowableProps=(positions:Array<{kind:ThrowableKind;x:number;z:number}>)=>{
-    throwableItems.current=positions.map((p)=>({id:nextEffectId.current++,kind:p.kind,x:p.x,y:0.32,z:p.z,vx:0,vy:0,vz:0,rotation:Math.random()*Math.PI,held:false,thrown:false,age:0}));
+  const CEMETERY_SLOPE_RAD=0.075;
+  const groundYAt=(z:number,targetPhase:number=phase)=>(targetPhase===6?-z*Math.tan(CEMETERY_SLOPE_RAD)+0.02/Math.cos(CEMETERY_SLOPE_RAD):0);
+
+  const placeThrowableProps=(positions:Array<{kind:ThrowableKind;x:number;z:number}>,targetPhase:number=phase)=>{
+    throwableItems.current=positions.map((p)=>({id:nextEffectId.current++,kind:p.kind,x:p.x,y:groundYAt(p.z,targetPhase)+0.32,z:p.z,vx:0,vy:0,vz:0,rotation:Math.random()*Math.PI,held:false,thrown:false,age:0}));
     heldThrowable.current=null;setHeldThrowableKind(null);objectAction.current=null;motion.current.actionProgress=0;droppedEnemyParts.current.clear();
   };
 
@@ -792,14 +816,16 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);setEnemyVersion(v=>v+1);
   };
   const enterPhase6=()=>{
-    if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();phase6FurthestX.current=-30;
-    player.current.position.set(-30,0,0);player.current.rotation.set(0,0,0);player.current.visible=true;
+    if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();
+    player.current.position.set(-30,groundYAt(0,6),0);player.current.rotation.set(0,0,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];
-    placeThrowableProps([{kind:"stone",x:-23,z:0.45},{kind:"bone",x:-9,z:-0.4},{kind:"stone",x:7,z:0.4},{kind:"crate",x:25,z:-0.4},{kind:"bone",x:45,z:0.45}]);
+    placeThrowableProps([{kind:"stone",x:-23,z:0.45},{kind:"bone",x:-9,z:-0.4},{kind:"stone",x:7,z:0.4},{kind:"crate",x:25,z:-0.4},{kind:"bone",x:45,z:0.45}],6);
     const wave:[number,EnemyKind][]=[[-16,"crawler"],[-5,"spitter"],[9,"brute"],[23,"crawler"],[38,"brute"],[54,"spitter"]];
-    wave.forEach((p,i)=>{const enemy=makeEnemy(nextEnemyId.current++,p[0],0,p[1],i*1.3,true);enemy.y=-1.25;if(i===5){enemy.boss=true;enemy.health=16;}enemies.current.push(enemy);});
-    camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);setEnemyVersion(v=>v+1);
+    wave.forEach((p,i)=>{const enemy=makeEnemy(nextEnemyId.current++,p[0],0,p[1],i*1.3,true);enemy.y=groundYAt(enemy.z,6)-1.25;if(i===5){enemy.boss=true;enemy.health=16;}enemies.current.push(enemy);});
+    camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);
+    if(orthoCamRef.current){orthoCamRef.current.position.set(-30,4.6,18);orthoCamRef.current.lookAt(-30,3.2,0);}
+    setEnemyVersion(v=>v+1);
   };
 
   useEffect(()=>{
@@ -1506,7 +1532,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;motion.current.moving=false;motion.current.actionProgress=combo.elapsed/combo.duration;motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed%0.52)/0.52,0,1);const hitTimes=[0.32,0.82,1.32];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.35,1.65,-0.25);if(target){if(target.kind==="brute"&&target.health>1){target.health-=1;target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
     if(objectAction.current){const action=objectAction.current;action.elapsed+=dt;const duration=action.kind==="pickup"?0.88:0.78;motion.current.actionProgress=THREE.MathUtils.clamp(action.elapsed/duration,0,1);motion.current.moving=false;
       if(action.kind==="pickup"&&!action.attached&&action.elapsed>=0.43){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item){item.held=true;heldThrowable.current=item.id;setHeldThrowableKind(item.kind);action.attached=true;setEnemyVersion(v=>v+1);}else{objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
-      if(action.kind==="throw"&&!action.released&&action.elapsed>=0.36){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item&&player.current){const dir=attackDirection.current;item.held=false;item.thrown=true;item.age=0;item.x=player.current.position.x+dir.x*0.78-dir.z*0.12;item.y=1.2+motion.current.jumpHeight;item.z=player.current.position.z+dir.z*0.78+dir.x*0.12;item.vx=dir.x*10.5;item.vy=4.2;item.vz=dir.z*10.5;}heldThrowable.current=null;setHeldThrowableKind(null);action.released=true;setEnemyVersion(v=>v+1);}
+      if(action.kind==="throw"&&!action.released&&action.elapsed>=0.36){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item&&player.current){const dir=attackDirection.current;item.held=false;item.thrown=true;item.age=0;item.x=player.current.position.x+dir.x*0.78-dir.z*0.12;item.y=groundYAt(player.current.position.z)+1.2+motion.current.jumpHeight;item.z=player.current.position.z+dir.z*0.78+dir.x*0.12;item.vx=dir.x*10.5;item.vy=4.2;item.vz=dir.z*10.5;}heldThrowable.current=null;setHeldThrowableKind(null);action.released=true;setEnemyVersion(v=>v+1);}
       if(action.elapsed>=duration){objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
     if(motion.current.slideTime<=0&&(motion.current.specialMove==="slide"||motion.current.specialMove==="escorrao"||motion.current.specialMove==="impact")){if(motion.current.specialMove==="escorrao"){escorraoVel.current={x:0,z:0};escorraoHitIds.current.clear();}motion.current.specialMove=null;}
     if(motion.current.attackTime<=0&&(motion.current.specialMove==="sweep"||motion.current.specialMove==="headKick"||motion.current.specialMove==="jumpKick"))motion.current.specialMove=null;
@@ -1566,18 +1592,19 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }else{
         const airScale=airSuperLeap?0.45:escorraoSliding?0.25:crouching?0.38:1;
         const stepX=(moving?v.x*4.25*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.x*dt:0)+(escorraoSliding?escorraoVel.current.x*dt:0);
-        const depthSpeed=phase===2?4.25:2.1;
+        const depthSpeed=phase===6?4.4:phase===2?4.25:2.1;
         const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0);
         if(phase===1||phase===5||phase===6){
           const depthLimit=phase===5?5.45:phase===6?5.35:1.35;
-          const minProgressX=phase===6?phase6FurthestX.current:-32.0;
+          const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
+          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):-32.0;
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,65.0);
-          if(phase===6)phase6FurthestX.current=Math.max(phase6FurthestX.current,player.current.position.x);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,-depthLimit,depthLimit);
         }else{
           const px=player.current.position.x,pz=player.current.position.z,py=player.current.position.y;
-          const nextX=THREE.MathUtils.clamp(px+stepX,-15.1,15.1);
-          const nextZ=THREE.MathUtils.clamp(pz+stepZ,secretGardenOpen.current&&Math.abs(px-13.0)<3.2?-25.5:-17.25,28.4);
+          const canEnterGarden=secretGardenOpen.current&&(Math.abs(pz-13.0)<=1.85||px<=-17.75);
+          const nextX=THREE.MathUtils.clamp(px+stepX,canEnterGarden?-46.5:-15.1,15.1);
+          const nextZ=THREE.MathUtils.clamp(pz+stepZ,px<=-17.75?3.2:-17.25,px<=-17.75?22.8:28.4);
           const onDeckNow=upperDeckAccess.current&&py>=2.5&&Math.abs(px)<=12.0&&pz>=-17.25&&pz<=-1.65;
           const inStairCorridor=Math.abs(px)<=2.95&&pz>=-2.45&&pz<=5.55;
           const onStairNow=upperDeckAccess.current&&inStairCorridor;
@@ -1600,8 +1627,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             const sofa=!brokenHallFurniture.current.has("sofa")&&((x+10.2)/2.45)**2+((z-1.8)/1.22)**2<1;
             const chairA=!brokenHallFurniture.current.has("chairA")&&Math.hypot(x-8.4,z-4.8)<0.92;
             const chairB=!brokenHallFurniture.current.has("chairB")&&Math.hypot(x+7.8,z+7.1)<0.88;
-            const cabinet=!secretGardenOpen.current&&Math.abs(x+16.0)<0.72&&Math.abs(z-13.0)<1.42;
-            const gardenWall=!secretGardenOpen.current&&Math.abs(x-13.0)<2.8&&z<-17.2;
+            const cabinet=!secretGardenOpen.current&&Math.abs(x+15.65)<0.95&&Math.abs(z-13.0)<2.1;
+            const inDoorwayX=x<-15.15&&x>-17.75;
+            const outsideGarden=x<-46.5||(x<=-17.75&&(z<3.2||z>22.8));
+            const gardenWall=x<-15.15&&(!secretGardenOpen.current||(inDoorwayX&&Math.abs(z-13.0)>1.85)||outsideGarden);
             return py<0.55&&(sofa||chairA||chairB||cabinet||gardenWall);
           };
           const canMove=(x:number,z:number)=>!blockedByStair(x,z)&&!blockedByStairRail(x,z)&&!blockedByDeckEdge(x,z)&&!blockedByFurniture(x,z);
@@ -1805,7 +1834,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(!e.alive&&!droppedEnemyParts.current.has(e.id)&&e.bodyState!=="gone"){
         droppedEnemyParts.current.add(e.id);
         const kind:ThrowableKind=(e.headless||e.severedArm)?"arm":"head";
-        throwableItems.current.push({id:nextEffectId.current++,kind,x:e.x+(Math.random()-0.5)*0.45,y:0.32,z:e.z+(Math.random()-0.5)*0.45,vx:0,vy:0,vz:0,rotation:Math.random()*Math.PI,held:false,thrown:false,age:0});
+        const dropZ=e.z+(Math.random()-0.5)*0.45;
+        throwableItems.current.push({id:nextEffectId.current++,kind,x:e.x+(Math.random()-0.5)*0.45,y:groundYAt(dropZ)+0.32,z:dropZ,vx:0,vy:0,vz:0,rotation:Math.random()*Math.PI,held:false,thrown:false,age:0});
         setEnemyVersion(v=>v+1);
       }
       // Keep the initial Phase 1 enemies hidden and inactive during the opening delay.
@@ -1818,7 +1848,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const pZ=player.current!.position.z;
         e.x=THREE.MathUtils.lerp(pX+attackDirection.current.x*0.78,pX+attackDirection.current.x*0.92,ease);
         e.z=THREE.MathUtils.lerp(pZ+attackDirection.current.z*0.78,pZ+attackDirection.current.z*0.92,ease);
-        e.y=0.48+ease*1.38;
+        e.y=groundYAt(e.z)+0.48+ease*1.38;
         if(group){
           group.position.set(e.x,e.y,e.z);
           group.rotation.set(0,0,THREE.MathUtils.lerp(0,-facing.current*0.18,ease));
@@ -1841,17 +1871,18 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.vy-=17.5*dt;
         e.vx*=Math.max(0,1-dt*0.32);
         e.vz*=Math.max(0,1-dt*1.8);
+        const floorY=groundYAt(e.z)+0.18;
         if(group){
-          group.position.set(e.x,Math.max(0.18,e.y),e.z);
+          group.position.set(e.x,Math.max(floorY,e.y),e.z);
           group.rotation.z=THREE.MathUtils.damp(group.rotation.z,e.fall*1.42,9,dt);
           group.rotation.x=THREE.MathUtils.damp(group.rotation.x,0.18,6,dt);
         }
-        if(e.y<=0.18&&e.vy<0){
-          e.y=0.18;e.vy=0;e.vx=0;e.vz=0;
+        if(e.y<=floorY&&e.vy<0){
+          e.y=floorY;e.vy=0;e.vx=0;e.vz=0;
           e.bodyState="grabFallen";e.grabTimer=0;
-          if(group){group.position.set(e.x,0.18,e.z);group.rotation.set(0,0,e.fall*1.42);}
+          if(group){group.position.set(e.x,floorY,e.z);group.rotation.set(0,0,e.fall*1.42);}
           // Blood burst is synchronized with the body hitting the floor.
-          spawnGore(e.x,0.62,e.z,24,5.2);
+          spawnGore(e.x,groundYAt(e.z)+0.62,e.z,24,5.2);
           addBloodPool(e.x,e.z,1.18);
           onKill();
           onScore(100);
@@ -1862,7 +1893,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(e.bodyState==="grabFallen"){
         e.grabTimer+=dt;
         if(group){
-          group.position.set(e.x,0.18,e.z);
+          group.position.set(e.x,groundYAt(e.z)+0.18,e.z);
           group.rotation.set(0,0,e.fall*1.42);
           group.scale.set(1,1,1);
         }
@@ -1873,7 +1904,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.grabTimer+=dt;
         const melt=THREE.MathUtils.clamp(e.grabTimer/1.05,0,1);
         if(group){
-          group.position.set(e.x,0.035+(1-melt)*0.12,e.z);
+          group.position.set(e.x,groundYAt(e.z)+0.035+(1-melt)*0.12,e.z);
           group.rotation.set(0,0,e.fall*1.42);
           group.scale.set(1+0.12*melt,Math.max(0.015,1-melt),1+0.12*melt);
           group.traverse((child)=>{
@@ -1905,7 +1936,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           const ease=liftP*liftP*(3-2*liftP);
           e.x=THREE.MathUtils.lerp(pX+dirX*0.78,pX+dirX*0.86,ease);
           e.z=THREE.MathUtils.lerp(pZ+dirZ*0.78,pZ+dirZ*0.86,ease);
-          e.y=THREE.MathUtils.lerp(0.45,2.05,ease);
+          e.y=groundYAt(e.z)+THREE.MathUtils.lerp(0.45,2.05,ease);
           if(group){
             group.position.set(e.x,e.y,e.z);
             group.rotation.set(0,0,0);
@@ -1916,7 +1947,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           const ease=flipP*flipP*(3-2*flipP);
           e.x=pX+dirX*0.86;
           e.z=pZ+dirZ*0.86;
-          e.y=THREE.MathUtils.lerp(2.05,2.35,ease);
+          e.y=groundYAt(e.z)+THREE.MathUtils.lerp(2.05,2.35,ease);
           if(group){
             group.position.set(e.x,e.y,e.z);
             group.rotation.set(0,0,THREE.MathUtils.lerp(0,Math.PI,ease));
@@ -1939,17 +1970,18 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const headH=e.kind==="crawler"?1.05:e.kind==="brute"?1.95:1.6;
         e.x=pX+dirX*0.86;
         e.z=pZ+dirZ*0.86;
-        e.y=THREE.MathUtils.lerp(2.35,headH-0.15,slam*slam);
+        const slamBaseY=groundYAt(e.z);
+        e.y=slamBaseY+THREE.MathUtils.lerp(2.35,headH-0.15,slam*slam);
         if(group){
           group.position.set(e.x,e.y,e.z);
           group.rotation.set(0,0,Math.PI);
           group.scale.set(1,1,1);
         }
         if(e.grabTimer>=0.33){
-          e.y=headH-0.15;
+          e.y=slamBaseY+headH-0.15;
           e.bodyState="grabInvertFallen";
           e.grabTimer=0;
-          spawnGore(e.x,0.28,e.z,28,6.0,10);
+          spawnGore(e.x,slamBaseY+0.28,e.z,28,6.0,10);
           addBloodPool(e.x,e.z,1.28);
           onKill();
           onScore(150);
@@ -1961,7 +1993,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.grabTimer+=dt;
         const headH=e.kind==="crawler"?1.05:e.kind==="brute"?1.95:1.6;
         if(group){
-          group.position.set(e.x,headH-0.15,e.z);
+          group.position.set(e.x,groundYAt(e.z)+headH-0.15,e.z);
           group.rotation.set(0,0,Math.PI);
           group.scale.set(1,1,1);
         }
@@ -1977,7 +2009,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const progress=THREE.MathUtils.clamp(e.grabTimer/0.58,0,1);
         const ease=progress*progress*(3-2*progress);
         if(group){
-          group.position.set(e.x,Math.max(0.12,0.24+Math.sin(progress*Math.PI)*0.16),e.z);
+          group.position.set(e.x,groundYAt(e.z)+Math.max(0.12,0.24+Math.sin(progress*Math.PI)*0.16),e.z);
           group.rotation.set(0,0,e.fall*1.42*ease);
           group.scale.set(1,1,1);
         }
@@ -1992,7 +2024,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.grabTimer+=dt;
         const melt=THREE.MathUtils.clamp(e.grabTimer/0.92,0,1);
         if(group){
-          group.position.set(e.x,0.035+(1-melt)*0.1,e.z);
+          group.position.set(e.x,groundYAt(e.z)+0.035+(1-melt)*0.1,e.z);
           group.rotation.set(0,0,e.fall*1.42);
           group.scale.set(1+0.1*melt,Math.max(0.018,1-melt),1+0.1*melt);
           group.traverse(child=>{
@@ -2065,7 +2097,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.vz*=Math.max(0,1-dt*4.5);
         const progress=1-e.knocked/0.65;
         if(group){
-          group.position.set(e.x,Math.max(0.16,Math.sin(progress*Math.PI)*0.22),e.z);
+          group.position.set(e.x,groundYAt(e.z)+Math.max(0.16,Math.sin(progress*Math.PI)*0.22),e.z);
           group.rotation.z=e.fall*Math.min(1,progress*1.35)*1.5;
         }
         if(e.knocked<=0){
@@ -2078,14 +2110,15 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
       if(e.bodyState==="fallen"){
         if(group){
-          group.position.set(e.x,0.16,e.z);
+          group.position.set(e.x,groundYAt(e.z)+0.16,e.z);
           group.rotation.set(0,0,e.fall*1.5);
         }
         return;
       }
       if(!e.alive||!group)return;
-      if(e.y<0){
-        e.y=Math.min(0,e.y+dt*1.7);
+      const baseGroundY=groundYAt(e.z);
+      if(e.y<baseGroundY){
+        e.y=Math.min(baseGroundY,e.y+dt*1.7);
         group.position.set(e.x,e.y,e.z);
         group.rotation.z=THREE.MathUtils.damp(group.rotation.z,0,5,dt);
         return;
@@ -2097,7 +2130,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.vx*=Math.max(0,1-dt*3.8);e.vz*=Math.max(0,1-dt*3.8);
         const progress=1-e.knocked/1.25;
         group.rotation.z=e.fall*Math.min(1,progress*1.8)*1.48;
-        group.position.y=Math.max(0.035,Math.sin(progress*Math.PI)*0.16);
+        group.position.y=groundYAt(e.z)+Math.max(0.035,Math.sin(progress*Math.PI)*0.16);
         if(e.knocked<=0)kill(e);
       }else{
         group.rotation.z=THREE.MathUtils.damp(group.rotation.z,0,8,dt);
@@ -2139,7 +2172,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             group.rotation.y=THREE.MathUtils.damp(group.rotation.y,Math.atan2(dxPlayer,dzPlayer),6,dt);
           }
         }
-        group.position.y=e.kind==="crawler"?Math.abs(Math.sin(e.animation))*0.035:Math.sin(e.animation*2)*0.025;
+        group.position.y=groundYAt(e.z)+(e.kind==="crawler"?Math.abs(Math.sin(e.animation))*0.035:Math.sin(e.animation*2)*0.025);
       }
       // Spitters guard the mansion entrance in Phase 1 and fire down the hallway in Phase 3.
       if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||(phase===3&&e.kind==="spitter"&&Math.abs(e.x)<2.9))&&e.activated&&e.spitCooldown<=0){
@@ -2197,7 +2230,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     effects.current.forEach((fx)=>{
       const group=effectGroups.current[fx.id];
       fx.age+=dt;fx.x+=fx.vx*dt;fx.y+=fx.vy*dt;fx.z+=fx.vz*dt;fx.vy-=9.8*dt;
-      if(fx.y<0.06){fx.y=0.06;fx.vy=0;fx.vx*=0.45;fx.vz*=0.45;}
+      const fxFloor=groundYAt(fx.z)+0.06;
+      if(fx.y<fxFloor){fx.y=fxFloor;fx.vy=0;fx.vx*=0.45;fx.vz*=0.45;}
       if(fx.x<=-25.0||fx.x>=61.5){fx.vx=0;fx.vy=0;fx.vz=0;}
       if(group){group.position.set(fx.x,fx.y,fx.z);if(fx.kind==="arm"){group.rotation.x+=dt*9;group.rotation.y+=dt*11;group.rotation.z+=dt*13;}else group.rotation.z+=dt*5;}
     });
@@ -2266,18 +2300,18 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const pickupLift=action?.kind==="pickup"?THREE.MathUtils.clamp(((motion.current.actionProgress??0)-0.48)/0.52,0,1):1;
         const handReach=action?.kind==="throw"?THREE.MathUtils.lerp(0.52,0.86,THREE.MathUtils.clamp((motion.current.actionProgress??0)/0.46,0,1)):0.52;
         item.x=player.current.position.x+dir.x*handReach-dir.z*0.12;
-        item.y=0.38+0.84*pickupLift+motion.current.jumpHeight;
+        item.y=groundYAt(player.current.position.z)+0.38+0.84*pickupLift+motion.current.jumpHeight;
         item.z=player.current.position.z+dir.z*handReach+dir.x*0.12;
       }else if(item.thrown){
         item.age+=dt;item.x+=item.vx*dt;item.y+=item.vy*dt;item.z+=item.vz*dt;
         item.vy-=10.5*dt;item.vx*=Math.max(0,1-dt*0.12);item.vz*=Math.max(0,1-dt*0.12);
-        const hit=enemies.current.find(e=>e.alive&&Math.hypot(e.x-item.x,e.z-item.z)<0.82&&item.y<2.15);
+        const hit=enemies.current.find(e=>e.alive&&Math.hypot(e.x-item.x,e.z-item.z)<0.82&&item.y<groundYAt(e.z)+2.15);
         if(hit){
           hit.health-=hit.kind==="brute"?1:2;hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=0.75;
-          spawnGore(hit.x,0.9,hit.z,10,3.8);
+          spawnGore(hit.x,groundYAt(hit.z)+0.9,hit.z,10,3.8);
           if(hit.health<=0){hit.alive=false;hit.bodyState="falling";addBloodPool(hit.x,hit.z,0.9);onKill();onScore(100);}
           item.thrown=false;item.age=99;throwableChanged=true;setEnemyVersion(v=>v+1);
-        }else if(item.y<=0.18){item.y=0.18;item.vy=0;item.vx*=0.25;item.vz*=0.25;if(item.age>0.8){item.thrown=false;item.age=99;}}
+        }else{const itemFloor=groundYAt(item.z)+0.18;if(item.y<=itemFloor){item.y=itemFloor;item.vy=0;item.vx*=0.25;item.vz*=0.25;if(item.age>0.8){item.thrown=false;item.age=99;}}}
         if(item.age>3.2){item.thrown=false;item.age=99;}
       }
       const itemGroup=throwableGroups.current[item.id];
@@ -2299,8 +2333,17 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         enterPhase2(false);
       }
     }else if(phase===2){
-      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-15.1,15.1);
-      player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-17.25,28.4);
+      const pxNow=player.current.position.x, pzNow=player.current.position.z;
+      if(secretGardenOpen.current&&pxNow<=-17.75){
+        player.current.position.x=THREE.MathUtils.clamp(pxNow,-46.5,15.1);
+        player.current.position.z=THREE.MathUtils.clamp(pzNow,3.2,22.8);
+      }else if(secretGardenOpen.current&&pxNow<-15.15){
+        player.current.position.z=THREE.MathUtils.clamp(pzNow,11.15,14.85);
+        player.current.position.x=THREE.MathUtils.clamp(pxNow,-46.5,15.1);
+      }else{
+        player.current.position.x=THREE.MathUtils.clamp(pxNow,-15.1,15.1);
+        player.current.position.z=THREE.MathUtils.clamp(pzNow,-17.25,28.4);
+      }
       const stairX=Math.abs(player.current.position.x);
       const stairZ=player.current.position.z;
       const onStair=upperDeckAccess.current&&stairX<=2.95&&stairZ>=-2.45&&stairZ<=5.55;
@@ -2329,11 +2372,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(player.current.position.z<=-18.3&&Math.abs(player.current.position.x)<2.4&&basementKeyCollected.current&&!enemies.current.some(e=>e.boss&&e.alive))enterPhase5();
     }else{
       const depthLimit=phase===5?5.45:phase===6?5.35:1.35;
-      const minProgressX=phase===6?phase6FurthestX.current:-32.0;
+      const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
+      const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):-32.0;
       player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,65.0);
-      if(phase===6)phase6FurthestX.current=Math.max(phase6FurthestX.current,player.current.position.x);
       player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-depthLimit,depthLimit);
-      player.current.position.y=0;player.current.visible=true;
+      player.current.position.y=phase===6?groundYAt(player.current.position.z):0;player.current.visible=true;
       if(phase===5&&player.current.position.x>=63.5)enterPhase6();
       if(phase===6&&player.current.position.x>=63.5&&!enemies.current.some(e=>e.boss&&e.alive)&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
     }
@@ -2341,7 +2384,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const targetX=player.current.position.x;
     const targetZ=player.current.position.z;
     const playerHeight=player.current.position.y;
-    const hdPhase2ZoomActive=useHDCharacter&&phase===2;
+    const hdPhase2ZoomActive=phase===2;
     if(hdPhase2ZoomActive){
       hdZoomCurrent.current=THREE.MathUtils.damp(hdZoomCurrent.current,zoomTargetRef.current,10,dt);
     }else{
@@ -2434,7 +2477,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       : <RickTaylorCharacter motion={motion.current} equippedWeapon={equipped}/>}</group>
 
     {bloodPools.current.map(pool=>(
-      <mesh key={`pool-${pool.id}`} position={[pool.x,0.022,pool.z]} rotation={[-Math.PI/2,0,0]}>
+      <mesh key={`pool-${pool.id}`} position={[pool.x,phase===6?groundYAt(pool.z)+0.006:0.022,pool.z]} rotation={[phase===6?-Math.PI/2+CEMETERY_SLOPE_RAD:-Math.PI/2,0,0]}>
         <circleGeometry args={[pool.radius,18]}/>
         <meshStandardMaterial color="#4e060e" roughness={0.25}/>
       </mesh>
@@ -2513,7 +2556,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   // Qualidade Alta força o Rick HD independentemente do backend gráfico.
   // Automática usa o HD quando WebGPU está disponível; Standard mantém o Rick convencional.
   const useHDCharacter=graphicsQuality==="high"||(graphicsQuality==="auto"&&rendererMode==="webgpu");
-  const isHDPhase2=useHDCharacter&&worldPhase===2;
+  const isHDPhase2=worldPhase===2;
   const isPhase3=worldPhase===3;
 
   const tpsAimRef=useRef<TpsAimInput>({yawDelta:0,pitchDelta:0,ads:false,reload:false});
@@ -2521,6 +2564,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const lookTouchRef=useRef<{id:number;x:number;y:number}|null>(null);
   const [tpsHud,setTpsHud]=useState<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none"});
   const [heldThrowableKind,setHeldThrowableKind]=useState<ThrowableKind|null>(null);
+  const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
   const handleKill=()=>{energyRef.current=Math.min(100,energyRef.current+12);setEnergy(energyRef.current);onKill();};
   const spendEnergy=(amount:number)=>{if(energyRef.current<amount)return false;energyRef.current-=amount;setEnergy(energyRef.current);return true;};
@@ -2694,7 +2738,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(

@@ -52,7 +52,9 @@ export default function App() {
           <div className="title-atmosphere" aria-hidden="true" />
           <div className="title-content">
             <span className="eyebrow">UM PESADELO ESTÁ APENAS COMEÇANDO</span>
-            <h1>SPLATTERHOUSE</h1>
+            <h1 className="title-logo-heading">
+              <img className="title-logo" src="/assets/aistudio/splatterhouse-logo.webp" alt="SPLATTERHOUSE" />
+            </h1>
             <p className="title-subtitle">A MANSÃO NÃO DEIXARÁ VOCÊ SAIR.</p>
             <div className="graphics-settings">
               <label htmlFor="graphics-quality">Qualidade gráfica</label>
