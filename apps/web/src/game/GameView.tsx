@@ -484,7 +484,7 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
       {/* Broken stump and splintered edge where the fourth leg should be. */}
       <mesh position={[0.44,-0.28,-0.38]} rotation={[0,0,0.34]}><boxGeometry args={[0.14,0.42,0.14]}/><meshStandardMaterial color="#765037"/></mesh>
     </group>}
-    {brokenHallFurniture.current.has("chairB")&&Array.from({length:8},(_,i)=><mesh key={"chairB-debris-"+i} position={[-7.8+(i%4)*0.4,0.1,-7.1+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0]}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#60402c"/></mesh>)
+    {brokenHallFurniture.current.has("chairB")&&Array.from({length:8},(_,i)=><mesh key={"chairB-debris-"+i} position={[-7.8+(i%4)*0.4,0.1,-7.1+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0]}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#60402c"/></mesh>)}
     {/* Dusty side tables, toppled debris and dim wall lamps add scale to the hall. */}
     {[-13.6,13.6].map(x=><group key={"side-lamp-"+x} position={[x,4.8,-8]}>
       <mesh><boxGeometry args={[0.32,2.4,0.32]}/><meshStandardMaterial color="#211613"/></mesh>
