@@ -297,6 +297,52 @@ function Exterior() {
   </group>;
 }
 
+function GardenLeaf({position,rotation,scale,color}:{position:[number,number,number];rotation:[number,number,number];scale:[number,number,number];color:string}) {
+  return <group position={position} rotation={rotation}>
+    <mesh scale={scale} castShadow><sphereGeometry args={[1,14,10]}/><meshStandardMaterial color={color} roughness={0.82}/></mesh>
+    <mesh position={[0,scale[1]*0.12,scale[2]*0.78]} rotation={[0,0,0]} scale={[0.012,scale[1]*0.82,0.012]}>
+      <cylinderGeometry args={[1,0.72,1,5]}/><meshStandardMaterial color="#a0a66a" roughness={1}/>
+    </mesh>
+  </group>;
+}
+
+function MansionGardenPlant({variant=0}:{variant?:number}) {
+  const leafColors=["#34552c","#456b35","#58783b","#294b2d","#6a8042"];
+  const leafColor=leafColors[variant%leafColors.length];
+  const stemColor=variant%2?"#40552b":"#536337";
+  const height=0.82+(variant%4)*0.2;
+  const leaves=Array.from({length:7},(_,i)=>{
+    const angle=i*2.399+(variant%3)*0.4;
+    const y=0.3+(i%4)*0.17;
+    const length=0.28+(i%3)*0.09;
+    return {position:[Math.cos(angle)*length*0.42,y,Math.sin(angle)*length*0.42] as [number,number,number],
+      rotation:[Math.cos(angle)*0.55,angle,-Math.sin(angle)*0.55] as [number,number,number],
+      scale:[0.105+(i%2)*0.025,length,0.045] as [number,number,number]};
+  });
+  return <group>
+    <mesh position={[0,height*0.48,0]} castShadow><cylinderGeometry args={[0.025,0.055,height,7]}/><meshStandardMaterial color={stemColor} roughness={1}/></mesh>
+    {leaves.map((leaf,i)=><GardenLeaf key={i} {...leaf} color={i%3===0?"#6b8246":leafColor}/>)}
+    {variant%4===0&&<group position={[0,height+0.05,0]}>
+      {[0,1,2,3,4].map(i=><mesh key={i} position={[Math.cos(i*Math.PI*2/5)*0.105,0,Math.sin(i*Math.PI*2/5)*0.105]} rotation={[0,0,i*Math.PI*2/5]} scale={[0.09,0.17,0.055]}>
+        <sphereGeometry args={[1,10,8]}/><meshStandardMaterial color={variant%2?"#b85c76":"#d2b66c"} roughness={0.72}/>
+      </mesh>)}
+      <mesh><sphereGeometry args={[0.075,10,8]}/><meshStandardMaterial color="#d6a64a" roughness={0.7}/></mesh>
+    </group>}
+    <mesh position={[0,0.07,0]} scale={[0.28,0.12,0.25]}><sphereGeometry args={[1,12,8]}/><meshStandardMaterial color="#263b22" roughness={1}/></mesh>
+  </group>;
+}
+
+function GardenFern({variant=0}:{variant?:number}) {
+  const fronds=Array.from({length:7},(_,i)=>({angle:i*Math.PI*2/7+(variant%3)*0.3,length:0.72+(i%3)*0.14}));
+  return <group rotation={[0,(variant%5)*0.7,0]}>
+    <mesh position={[0,0.34,0]}><sphereGeometry args={[0.25,12,8]}/><meshStandardMaterial color="#263c22" roughness={1}/></mesh>
+    {fronds.map((frond,i)=><group key={i} rotation={[0,frond.angle,0]}>
+      <mesh position={[0,frond.length*0.48,0]} rotation={[0,0,-0.28]}><cylinderGeometry args={[0.012,0.025,frond.length,6]}/><meshStandardMaterial color="#566b35" roughness={1}/></mesh>
+      {Array.from({length:5},(_,j)=><GardenLeaf key={j} position={[((j%2)?1:-1)*(.11+j*.035),.18+j*.12,0]} rotation={[0,0,(j%2?-.75:.75)]} scale={[0.075,.22,0.035]} color={j%2?"#456b35":"#5c793b"}/>)}
+    </group>)}
+  </group>;
+}
+
 function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React.RefObject<THREE.Group|null>;secretGardenOpen:boolean;brokenHallFurniture:Set<"sofa"|"chairA"|"chairB">}) {
   const wood="#302019", darkWood="#17100e", stone="#51433a", brass="#80613b";
   const frontWallGroup=useRef<THREE.Group>(null);
@@ -439,24 +485,40 @@ function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React
     {/* Secret-garden cabinet and concealed passage, opened with E/G when nearby. */}
     <group position={[-16.0,0,13.0]} rotation={[0,Math.PI/2,0]}>
       {!secretGardenOpen?<group>
-        <mesh position={[0,1.65,0]} castShadow><boxGeometry args={[2.3,3.25,0.48]}/><meshStandardMaterial color="#38251c" roughness={0.92}/></mesh>
-        <mesh position={[-0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
-        <mesh position={[0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
-        <mesh position={[0,1.65,0.31]}><boxGeometry args={[0.12,2.95,0.07]}/><meshStandardMaterial color="#211710"/></mesh>
-        <mesh position={[0.82,1.6,0.35]}><sphereGeometry args={[0.09,12,10]}/><meshStandardMaterial color="#b18a54" metalness={0.5}/></mesh>
+        {/* Wide, deep freestanding wardrobe carcass: visibly thicker than a door. */}
+        <mesh position={[0,1.68,0]} castShadow receiveShadow><boxGeometry args={[3.85,3.36,0.88]}/><meshStandardMaterial color="#241711" roughness={0.94}/></mesh>
+        <mesh position={[0,1.68,0.47]}><boxGeometry args={[3.58,3.12,0.13]}/><meshStandardMaterial color="#49301f" roughness={0.86}/></mesh>
+        {[-0.91,0.91].map(x=><group key={x}>
+          <mesh position={[x,1.68,0.56]} castShadow><boxGeometry args={[1.68,2.94,0.12]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
+          <mesh position={[x,1.68,0.63]}><boxGeometry args={[1.42,2.66,0.035]}/><meshStandardMaterial color="#39251a" roughness={0.84}/></mesh>
+          <mesh position={[x,1.68,0.66]}><boxGeometry args={[1.25,2.48,0.025]}/><meshStandardMaterial color="#513522" roughness={0.88}/></mesh>
+        </group>)}
+        <mesh position={[0,1.68,0.68]}><boxGeometry args={[0.13,3.02,0.12]}/><meshStandardMaterial color="#211710"/></mesh>
+        {[-1.82,1.82].map(x=><mesh key={x} position={[x,1.68,0.5]}><boxGeometry args={[0.16,3.2,0.62]}/><meshStandardMaterial color="#765334" roughness={0.8}/></mesh>)}
+        <mesh position={[0,3.38,0.02]}><boxGeometry args={[4.08,0.2,1.02]}/><meshStandardMaterial color="#795737" roughness={0.78}/></mesh>
+        <mesh position={[0,0.12,0.02]}><boxGeometry args={[3.98,0.24,0.98]}/><meshStandardMaterial color="#302016" roughness={0.9}/></mesh>
+        {[-1.42,1.42].map(x=><mesh key={x} position={[x,1.68,0.75]}><sphereGeometry args={[0.085,12,10]}/><meshStandardMaterial color="#c09a5c" metalness={0.62} roughness={0.3}/></mesh>)}
       </group>:<group position={[0,0,-0.15]}>
         <mesh position={[0,3.2,-2.1]}><boxGeometry args={[5.5,6.4,0.12]}/><meshStandardMaterial color="#17251b" roughness={1}/></mesh>
         <mesh position={[0,0.02,-4.1]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[7.4,10.5]}/><meshStandardMaterial color="#34502a" roughness={0.9}/></mesh>
-        {Array.from({length:28},(_,i)=><group key={"secret-plant-"+i} position={[-3.1+(i%7)*0.95,0,-2.2-Math.floor(i/7)*1.75]} rotation={[0,(i%3)*0.7,0]}>
-          <mesh position={[0,0.55,0]}><cylinderGeometry args={[0.05,0.08,1.1,8]}/><meshStandardMaterial color="#284525"/></mesh>
-          {[-1,1].map(side=><mesh key={side} position={[side*0.25,0.75,0]} rotation={[0,0,side*0.65]}><capsuleGeometry args={[0.16,0.58,5,10]}/><meshStandardMaterial color={i%2?"#4f7737":"#28603a"}/></mesh>)}
+        {Array.from({length:25},(_,i)=>{
+          const x=-3.05+(i%5)*1.48+(Math.floor(i/5)%2)*0.28;
+          const z=-2.15-Math.floor(i/5)*1.82;
+          return <group key={"secret-plant-"+i} position={[x,0,z]} rotation={[0,(i*1.73)%6.28,0]} scale={0.82+(i%4)*0.12}>
+            {i%4===0?<GardenFern variant={i}/>:<MansionGardenPlant variant={i}/>}
+          </group>;
+        })}
+        {Array.from({length:16},(_,i)=><group key={"garden-flower-"+i} position={[-2.8+(i%4)*1.82,0,-1.6-Math.floor(i/4)*2.45]} scale={0.72+(i%3)*0.16}>
+          <MansionGardenPlant variant={i*3}/>
         </group>)}
-        {Array.from({length:12},(_,i)=><mesh key={"garden-bloom-"+i} position={[-2.7+(i%6)*0.95,0.42,-1.7-Math.floor(i/6)*2.5]}><sphereGeometry args={[0.16,10,8]}/><meshStandardMaterial color={i%2?"#b44963":"#d0b45b"}/></mesh>)}
       </group>}
     </group>
     {secretGardenOpen&&<group position={[13.0,0,-21.3]}>
       <mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[5.5,8.5]}/><meshStandardMaterial color="#3a5730"/></mesh>
       {Array.from({length:18},(_,i)=><mesh key={"garden-rock-"+i} position={[-2.3+(i%6)*0.9,0.18,-3.1+Math.floor(i/6)*2.1]} scale={[0.45,0.22,0.36]}><sphereGeometry args={[1,12,10]}/><meshStandardMaterial color="#4b5540"/></mesh>)}
+      {Array.from({length:24},(_,i)=><group key={"open-garden-foliage-"+i} position={[-2.45+(i%6)*0.92,0.2,-3.55+Math.floor(i/6)*2.12]} scale={0.78+(i%3)*0.15}>
+        {i%3===0?<GardenFern variant={i+2}/>:<MansionGardenPlant variant={i+5}/>}
+      </group>)}
     </group>}
     {/* Old, sagging sofa abandoned beside the carpet. */}
     {!brokenHallFurniture.has("sofa")&&<group position={[-10.2,0,1.8]} rotation={[0,0.18,0]}>
