@@ -86,6 +86,58 @@ export function UndergroundDungeon() {
   </group>;
 }
 
+type TreeLimbProps = { start:[number,number,number]; end:[number,number,number]; radius:number; color:string };
+function TreeLimb({start,end,radius,color}:TreeLimbProps) {
+  const dx=end[0]-start[0],dy=end[1]-start[1],dz=end[2]-start[2];
+  const length=Math.hypot(dx,dy,dz);
+  return <mesh position={[(start[0]+end[0])/2,(start[1]+end[1])/2,(start[2]+end[2])/2]} rotation={[Math.atan2(dz,dy),0,-Math.atan2(dx,Math.hypot(dy,dz))]} castShadow receiveShadow>
+    <cylinderGeometry args={[radius*0.72,radius,length,7]}/>
+    <meshStandardMaterial color={color} roughness={1}/>
+  </mesh>;
+}
+
+function CemeteryDeadTree({position,variant=0,scale=1}:{position:[number,number,number];variant?:number;scale?:number}) {
+  const lean=((variant%5)-2)*0.075;
+  const height=(5.3+(variant%4)*0.58)*scale;
+  const trunk: [number,number,number][] = [
+    [0,0,0],[lean*0.35,height*0.24,0.035],[lean*0.8,height*0.49,-0.035],
+    [lean*1.45,height*0.73,0.045],[lean*1.9,height,0]
+  ];
+  const bark=["#211a18","#29201c","#30231e","#241c1b"][variant%4];
+  const barkLight=["#49352a","#514034","#463329","#594333"][variant%4];
+  const limbs:{start:[number,number,number];end:[number,number,number];radius:number;color:string}[]=[];
+  for(let s=0;s<trunk.length-1;s++) limbs.push({start:trunk[s],end:trunk[s+1],radius:(0.34-s*0.065)*scale,color:bark});
+  const branchSpecs=[
+    {h:.34,side:-1,len:1.8,up:.92,z:.22},{h:.48,side:1,len:2.05,up:1.12,z:-.18},
+    {h:.61,side:-1,len:1.45,up:.84,z:-.24},{h:.72,side:1,len:1.55,up:.78,z:.2},
+    {h:.83,side:-1,len:1.05,up:.72,z:.12},{h:.9,side:1,len:1.0,up:.52,z:-.16}
+  ];
+  branchSpecs.forEach((b,i)=>{
+    const base: [number,number,number]=[lean*b.h*1.9,height*b.h,b.z*scale];
+    const end: [number,number,number]=[base[0]+b.side*b.len*scale,base[1]+b.up*scale,base[2]+(i%2?-.16:.16)*scale];
+    const fork: [number,number,number]=[end[0]+b.side*(.48+(i%3)*.12)*scale,end[1]+(.52+(i%2)*.16)*scale,end[2]+(i%2?.18:-.18)*scale];
+    limbs.push({start:base,end,radius:.135*scale,color:bark});
+    limbs.push({start:end,end:fork,radius:.078*scale,color:barkLight});
+    const brokenEnd: [number,number,number]=[fork[0]+b.side*.22*scale,fork[1]+.3*scale,fork[2]];
+    limbs.push({start:fork,end:brokenEnd,radius:.035*scale,color:bark});
+    if(i%2===0){
+      const twig: [number,number,number]=[end[0]-b.side*.42*scale,end[1]+.38*scale,end[2]+.12*scale];
+      limbs.push({start:end,end:twig,radius:.045*scale,color:barkLight});
+    }
+  });
+  return <group position={position} rotation={[0,(variant%7-3)*.12,0]} scale={scale}>
+    {limbs.map((limb,i)=><TreeLimb key={i} {...limb}/>)}
+    {trunk.slice(0,3).map((point,i)=><mesh key={i} position={[point[0],point[1]+.08,point[2]]} rotation={[0,0,(i%2?-.32:.24)]} castShadow>
+      <sphereGeometry args={[(.31-i*.055)*scale,.19*scale,.28*scale,9,7]}/>
+      <meshStandardMaterial color={i%2?barkLight:bark} roughness={1}/>
+    </mesh>)}
+    {[-1,1].map(side=><TreeLimb key={side} start={[0,.22,0]} end={[side*(.72+(variant%3)*.13),.035,side*.18]} radius={.2*scale} color={bark}/>)}
+    <TreeLimb start={[0,.18,0]} end={[.12,.025,.78]} radius={.16*scale} color={barkLight}/>
+    <TreeLimb start={[0,.16,0]} end={[-.18,.02,-.66]} radius={.15*scale} color={bark}/>
+    <mesh position={[lean*1.9,height+.01,0]} rotation={[0,0,.2]}><coneGeometry args={[.075*scale,.42*scale,5]}/><meshStandardMaterial color={barkLight} roughness={1}/></mesh>
+  </group>;
+}
+
 export function HauntedCemetery({destroyedGraves}:{destroyedGraves:Set<number>}) {
   return <>
     <color attach="background" args={["#090b12"]}/>
@@ -101,10 +153,13 @@ export function HauntedCemetery({destroyedGraves}:{destroyedGraves:Set<number>})
         {broken&&<mesh position={[0.28,0.36,0.2]} rotation={[0.2,0.2,0.5]}><boxGeometry args={[0.4,0.12,0.13]}/><meshStandardMaterial color="#70666a"/></mesh>}
       </group>;
     })}
-    {Array.from({length:13},(_,i)=><group key={i} position={[-35+i*7.2,0,-2.6-(i%2)*0.45]} rotation={[0,0,(i%2?1:-1)*0.18]}>
-      <mesh position={[0,2.3,0]}><cylinderGeometry args={[0.18,0.42,4.6,7]}/><meshStandardMaterial color="#211c1d"/></mesh>
-      {[-1,1].map(side=><mesh key={side} position={[side*0.78,3.35,0]} rotation={[0,0,-side*0.72]}><cylinderGeometry args={[0.07,0.15,2.0,6]}/><meshStandardMaterial color="#211c1d"/></mesh>)}
-    </group>)}
+    {Array.from({length:15},(_,i)=>{
+      const x=-39+i*7.35+(i%3-1)*1.15;
+      const z=-3.15-(i%4)*0.42;
+      const variant=(i*7+3)%11;
+      const scale=0.78+(i%4)*0.12;
+      return <CemeteryDeadTree key={i} position={[x,0,z]} variant={variant} scale={scale}/>;
+    })}
     <group position={[54,0,-0.7]}>
       <mesh position={[0,1.7,0]}><boxGeometry args={[7,3.4,2.8]}/><meshStandardMaterial color="#39333a" roughness={1}/></mesh>
       <mesh position={[0,3.55,0]}><coneGeometry args={[4.2,1.2,4]}/><meshStandardMaterial color="#28222a"/></mesh>
