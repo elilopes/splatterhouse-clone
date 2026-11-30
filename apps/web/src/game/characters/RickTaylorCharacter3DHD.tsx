@@ -165,6 +165,23 @@ const BONE_L_KNEE = 10;
 const BONE_R_THIGH = 11;
 const BONE_R_KNEE = 12;
 
+
+function SuperPunchFlame({ active }: { active: boolean }) {
+  const flameRef = useRef<THREE.Group>(null);
+  useFrame((_, dt) => {
+    if (!flameRef.current) return;
+    const t = performance.now() * 0.001;
+    flameRef.current.scale.set(0.82 + Math.sin(t * 17) * 0.12, 0.92 + Math.sin(t * 23) * 0.18, 0.82 + Math.sin(t * 19) * 0.1);
+    flameRef.current.rotation.z = Math.sin(t * 11) * 0.13;
+  });
+  return <group ref={flameRef} visible={active} position={[0.03, -0.47, -0.025]}>
+    <mesh position={[0, 0.02, 0]} rotation={[0, 0, -0.12]}><sphereGeometry args={[0.19, 12, 10]}/><meshBasicMaterial color="#ff3b08"/></mesh>
+    <mesh position={[0.02, 0.13, 0]} rotation={[0, 0, 0.08]}><coneGeometry args={[0.17, 0.42, 10]}/><meshBasicMaterial color="#ff7900"/></mesh>
+    <mesh position={[0.01, 0.15, 0.015]} rotation={[0, 0, -0.08]}><coneGeometry args={[0.105, 0.31, 10]}/><meshBasicMaterial color="#ffe23b"/></mesh>
+    <mesh position={[0, 0.04, 0.025]}><sphereGeometry args={[0.105, 12, 10]}/><meshBasicMaterial color="#fff2b0"/></mesh>
+    <pointLight color="#ff5a0a" intensity={active ? 2.1 : 0} distance={1.7}/>
+  </group>;
+}
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0 || 1e-5), 0, 1);
   return t * t * (3 - 2 * t);
@@ -2340,6 +2357,7 @@ const skel = skinnedUpperBody.skeleton;
 
       <group ref={rightArmMount} position={[0.47, 1.66, 0]}>
         <group ref={rightForearm} position={[0.06, -0.52, 0]}>
+          <SuperPunchFlame active={motion.specialMove === "superPunch" && motion.attackTime > 0 && ((motion.attackProgress ?? 0) < 0.46 || ((motion.attackProgress ?? 0) > 0.52 && (motion.attackProgress ?? 0) < 0.86) || (motion.attackProgress ?? 0) > 0.91)} />
           <mesh
             geometry={capsuleGeo}
             material={skinAccessoryMat}
