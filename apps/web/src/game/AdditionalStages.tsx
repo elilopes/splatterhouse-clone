@@ -211,24 +211,50 @@ export function CaveBossArena() {
 }
 
 export function CaveSkullBoss({hurt=false}:{hurt?:boolean}) {
-  const armor=hurt?"#a92c2d":"#781c25";
+  const armor=hurt?"#d13b36":"#861b24";
+  const bone="#e6e0d0";
+  const dark="#170d12";
   return <group>
-    {/* Heavy red torso and layered shoulder armor */}
-    <mesh position={[0,1.72,0]} scale={[0.78,0.95,0.48]} castShadow><capsuleGeometry args={[0.48,0.72,8,16]}/><meshStandardMaterial color={armor} metalness={0.42} roughness={0.3}/></mesh>
-    <mesh position={[0,1.05,0.02]} scale={[0.62,0.48,0.43]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color="#4d171d" metalness={0.35} roughness={0.42}/></mesh>
-    {[-1,1].map(side=><group key={side} position={[side*0.82,2.2,0]} rotation={[0,0,-side*0.12]}><mesh scale={[0.56,0.42,0.5]} castShadow><icosahedronGeometry args={[1,1]}/><meshStandardMaterial color="#a52c32" metalness={0.48} roughness={0.28}/></mesh><mesh position={[side*0.08,-0.38,0.02]} rotation={[0,0,side*0.12]}><capsuleGeometry args={[0.22,0.82,6,10]}/><meshStandardMaterial color="#671821" metalness={0.36}/></mesh></group>)}
-    {/* Skull face and oversized bone crown */}
-    <mesh position={[0,3.0,0.22]} scale={[0.68,0.74,0.48]} castShadow><sphereGeometry args={[1,24,18]}/><meshStandardMaterial color="#d8d3c5" roughness={0.72}/></mesh>
-    <mesh position={[0,3.55,0.18]} scale={[0.78,0.32,0.52]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color="#e2ddce" roughness={0.64}/></mesh>
-    {[-0.28,0.28].map(x=><mesh key={x} position={[x,3.02,0.64]} scale={[0.2,0.18,0.07]}><sphereGeometry args={[1,14,10]}/><meshBasicMaterial color="#160d12"/></mesh>)}
-    <mesh position={[0,2.72,0.66]} rotation={[0,0,Math.PI]}><coneGeometry args={[0.14,0.28,5]}/><meshStandardMaterial color="#786d61"/></mesh>
-    <mesh position={[0,2.42,0.59]} scale={[0.36,0.12,0.08]}><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#30242a"/></mesh>
-    {Array.from({length:6},(_,i)=><mesh key={i} position={[-0.27+i*0.108,2.39,0.68]}><boxGeometry args={[0.055,0.16,0.05]}/><meshStandardMaterial color="#eee7d8"/></mesh>)}
-    {/* Red horns, spine plates and glowing eyes */}
-    {[-1,1].map(side=><group key={`horn-${side}`} position={[side*0.5,3.58,0.12]} rotation={[0,0,-side*0.38]}><mesh position={[0,0.26,0]}><coneGeometry args={[0.18,0.78,7]}/><meshStandardMaterial color="#a51f2a" metalness={0.4}/></mesh><mesh position={[0,0.04,0.12]}><sphereGeometry args={[0.16,12,10]}/><meshStandardMaterial color="#ef3b35" emissive="#9e1414" emissiveIntensity={0.8}/></mesh></group>)}
-    {[-0.28,0.28].map(x=><mesh key={`eye-${x}`} position={[x,3.05,0.705]}><sphereGeometry args={[0.075,12,10]}/><meshBasicMaterial color="#ff2424"/></mesh>)}
-    {[-0.38,-0.12,0.12,0.38].map((x,i)=><mesh key={`plate-${i}`} position={[x,1.85,-0.43]} rotation={[0,0,(i-1.5)*0.12]}><coneGeometry args={[0.16,0.52,5]}/><meshStandardMaterial color="#d03a35" metalness={0.5}/></mesh>)}
-    {[-1,1].map(side=><group key={`leg-${side}`} position={[side*0.38,0.62,0]}><mesh position={[0,-0.2,0]} scale={[0.28,0.62,0.32]} castShadow><capsuleGeometry args={[0.22,0.48,6,10]}/><meshStandardMaterial color="#571821" metalness={0.3}/></mesh><mesh position={[0,-0.55,0.18]} scale={[0.4,0.18,0.58]}><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#9d252d" metalness={0.35}/></mesh></group>)}
-    <pointLight position={[0,3.05,0.9]} color="#e72b30" intensity={0.75} distance={3}/>
+    {/* Broad, muscular demon torso: tapered waist, massive chest and abdominal plates */}
+    <mesh position={[0,2.05,0]} scale={[0.9,0.92,0.52]} castShadow><capsuleGeometry args={[0.52,0.82,10,20]}/><meshStandardMaterial color={armor} metalness={0.48} roughness={0.27}/></mesh>
+    <mesh position={[0,1.53,0.035]} scale={[0.66,0.54,0.48]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color="#59141d" metalness={0.38} roughness={0.34}/></mesh>
+    {[-1,1].map(side=><group key={`pec-${side}`} position={[side*0.39,2.27,0.36]} rotation={[0,0,-side*0.08]}><mesh scale={[0.55,0.39,0.24]} castShadow><sphereGeometry args={[1,20,14]}/><meshStandardMaterial color={armor} metalness={0.42} roughness={0.28}/></mesh><mesh position={[0,-0.45,0.02]} scale={[0.29,0.25,0.22]}><sphereGeometry args={[1,16,12]}/><meshStandardMaterial color="#701820" metalness={0.35}/></mesh></group>)}
+    {[-1,1].map(side=><group key={`shoulder-${side}`} position={[side*0.98,2.48,0.02]} rotation={[0,0,-side*0.15]}>
+      <mesh scale={[0.62,0.5,0.57]} castShadow><icosahedronGeometry args={[1,2]}/><meshStandardMaterial color="#a5222c" metalness={0.58} roughness={0.24}/></mesh>
+      <mesh position={[side*0.12,-0.48,0.02]} rotation={[0,0,side*0.1]}><capsuleGeometry args={[0.27,0.88,8,14]}/><meshStandardMaterial color="#64151d" metalness={0.42} roughness={0.3}/></mesh>
+      <mesh position={[side*0.15,-0.96,0.12]} scale={[0.3,0.28,0.29]}><sphereGeometry args={[1,16,12]}/><meshStandardMaterial color="#9c252c" metalness={0.48}/></mesh>
+      <mesh position={[side*0.15,-1.17,0.23]}><coneGeometry args={[0.17,0.36,6]}/><meshStandardMaterial color="#d4b7a3" metalness={0.2}/></mesh>
+    </group>)}
+    {/* Oversized skull dominates the silhouette, with a pronounced brow and jaw */}
+    <group position={[0,3.52,0.12]}>
+      <mesh scale={[0.86,0.91,0.67]} castShadow><sphereGeometry args={[1,32,24]}/><meshStandardMaterial color={bone} roughness={0.78}/></mesh>
+      <mesh position={[0,0.57,0.015]} scale={[0.91,0.24,0.68]} castShadow><sphereGeometry args={[1,24,16]}/><meshStandardMaterial color="#f0eadb" roughness={0.72}/></mesh>
+      <mesh position={[0,-0.52,0.18]} scale={[0.62,0.37,0.51]} castShadow><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#d2cabb" roughness={0.8}/></mesh>
+      {[-1,1].map(side=><group key={`socket-${side}`} position={[side*0.34,0.08,0.57]} rotation={[0,0,-side*0.12]}>
+        <mesh scale={[0.27,0.31,0.12]}><sphereGeometry args={[1,20,16]}/><meshStandardMaterial color={dark} roughness={0.35}/></mesh>
+        <mesh position={[0,0,0.105]} scale={[0.105,0.12,0.055]}><sphereGeometry args={[1,16,12]}/><meshBasicMaterial color="#ff2026"/></mesh>
+        <mesh position={[0.02,0.02,0.15]} scale={[0.035,0.095,0.02]}><sphereGeometry args={[1,10,8]}/><meshBasicMaterial color="#fff0d6"/></mesh>
+        <mesh position={[0,0.34,0.015]} rotation={[0,0,side*0.12]} scale={[0.35,0.12,0.16]}><sphereGeometry args={[1,16,12]}/><meshStandardMaterial color="#c9c1b4" roughness={0.75}/></mesh>
+      </group>)}
+      <mesh position={[0,-0.18,0.65]} scale={[0.13,0.19,0.1]}><coneGeometry args={[1,1,5]}/><meshStandardMaterial color="#a49b8e"/></mesh>
+      <mesh position={[0,-0.48,0.61]} scale={[0.43,0.16,0.12]}><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#25151a"/></mesh>
+      {Array.from({length:8},(_,i)=><mesh key={`fang-${i}`} position={[-0.34+i*0.097,-0.5,0.72]}><coneGeometry args={[0.045,0.2,5]}/><meshStandardMaterial color="#fff4df" roughness={0.6}/></mesh>)}
+      {[-1,1].map(side=><group key={`horn-${side}`} position={[side*0.61,0.73,0.02]} rotation={[0,0,-side*0.48]}>
+        <mesh position={[0,0.27,0]}><coneGeometry args={[0.16,0.72,7]}/><meshStandardMaterial color="#b51e2a" metalness={0.45} roughness={0.25}/></mesh>
+        <mesh position={[0,-0.04,0.04]}><sphereGeometry args={[0.17,14,10]}/><meshStandardMaterial color="#e52c31" emissive="#8c1018" emissiveIntensity={0.7}/></mesh>
+      </group>)}
+        <mesh position={[-0.83,-0.26,0.02]} rotation={[0,0,0.5]}><coneGeometry args={[0.12,0.34,6]}/><meshStandardMaterial color="#bcb4a6"/></mesh>
+        <mesh position={[0.83,-0.26,0.02]} rotation={[0,0,-0.5]}><coneGeometry args={[0.12,0.34,6]}/><meshStandardMaterial color="#bcb4a6"/></mesh>
+    </group>
+    {/* Heavy armored thighs, shins and broad clawed feet */}
+    {[-1,1].map(side=><group key={`leg-${side}`} position={[side*0.43,0.92,0]}>
+      <mesh position={[0,0.02,0]} scale={[0.36,0.62,0.4]} castShadow><capsuleGeometry args={[0.27,0.58,8,14]}/><meshStandardMaterial color="#65151e" metalness={0.38} roughness={0.32}/></mesh>
+      <mesh position={[0,-0.48,0.04]} scale={[0.31,0.38,0.35]}><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color="#a3232b" metalness={0.5}/></mesh>
+      <mesh position={[0,-0.83,0.19]} scale={[0.43,0.2,0.62]}><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#8e1d27" metalness={0.48}/></mesh>
+      {[-0.22,0,0.22].map((x,i)=><mesh key={i} position={[x,-0.9,0.62]} rotation={[0.2,0,0]}><coneGeometry args={[0.09,0.26,5]}/><meshStandardMaterial color="#d8c9b4" metalness={0.2}/></mesh>)}
+    </group>)}
+    {/* Spiked crimson back plates */}
+    {[-0.42,-0.14,0.14,0.42].map((x,i)=><mesh key={i} position={[x,2.08,-0.49]} rotation={[0.2,0,(i-1.5)*0.1]}><coneGeometry args={[0.17,0.54,6]}/><meshStandardMaterial color="#d43a35" metalness={0.52}/></mesh>)}
+    <pointLight position={[0,3.55,0.9]} color="#ff252b" intensity={1.1} distance={4}/>
   </group>;
 }
