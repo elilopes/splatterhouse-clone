@@ -87,8 +87,9 @@ export function UndergroundDungeon() {
 }
 
 export function HauntedCemetery({destroyedGraves}:{destroyedGraves:Set<number>}) {
-  return <group>
+  return <>
     <color attach="background" args={["#090b12"]}/>
+    <group rotation={[0.075,0,0]}>
     <Stone position={[0,-0.3,0]} scale={[130,0.6,18]} color="#29272a"/>
     <mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[130,18]}/><meshStandardMaterial color="#37302d" roughness={1}/></mesh>
     {Array.from({length:27},(_,i)=>{
@@ -110,5 +111,6 @@ export function HauntedCemetery({destroyedGraves}:{destroyedGraves:Set<number>})
       <mesh position={[0,1.7,1.45]}><planeGeometry args={[2.1,2.5]}/><meshStandardMaterial color="#120f14" emissive="#321017" emissiveIntensity={0.6}/></mesh>
     </group>
     {[-30,-10,10,30,50,65].map(x=><pointLight key={x} position={[x,3.7,-3]} color="#95617f" intensity={0.9} distance={11}/>)}
-  </group>;
+    </group>
+  </>;
 }
