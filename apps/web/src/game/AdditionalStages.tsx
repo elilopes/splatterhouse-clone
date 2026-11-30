@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
+import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
 
 function Stone({position,scale,color="#29252a",rotation}:{position:[number,number,number];scale:[number,number,number];color?:string;rotation?:[number,number,number]}) {
   return <mesh position={position} scale={scale} rotation={rotation} castShadow receiveShadow><boxGeometry args={[1,1,1]}/><meshStandardMaterial color={color} roughness={0.94}/></mesh>;
@@ -138,7 +139,17 @@ function CemeteryDeadTree({position,variant=0,scale=1}:{position:[number,number,
   </group>;
 }
 
-export function HauntedCemetery({destroyedGraves}:{destroyedGraves:Set<number>}) {
+function CemeteryHangingMonster({position,kind}:{position:[number,number,number];kind:"crawler"|"brute"|"spitter"}) {
+  return <group position={position}>
+    <mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.035,0.045,2.7,7]}/><meshStandardMaterial color="#30231e" roughness={1}/></mesh>
+    <mesh position={[0,0.08,0]} rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.16,0.035,7,12]}/><meshStandardMaterial color="#443128" roughness={1}/></mesh>
+    <group position={[0,-0.12,0]} rotation={[0,0,Math.PI]} scale={[0.72,0.72,0.72]}>
+      <MonsterProceduralCharacter kind={kind} moving={false} attackPulse={0}/>
+    </group>
+  </group>;
+}
+
+export function HauntedCemetery({destroyedGraves,fallenMonsters}:{destroyedGraves:Set<number>;fallenMonsters:Set<number>}) {
   return <>
     <color attach="background" args={["#090b12"]}/>
     <group rotation={[0.075,0,0]}>
@@ -159,6 +170,15 @@ export function HauntedCemetery({destroyedGraves}:{destroyedGraves:Set<number>})
       const variant=(i*7+3)%11;
       const scale=0.78+(i%4)*0.12;
       return <CemeteryDeadTree key={i} position={[x,0,z]} variant={variant} scale={scale}/>;
+    })}
+    {[1,4,7,10,13].filter(i=>!fallenMonsters.has(i)).map(i=>{
+      const x=-39+i*7.35+(i%3-1)*1.15;
+      const z=-3.15-(i%4)*0.42;
+      const variant=(i*7+3)%11;
+      const scale=0.78+(i%4)*0.12;
+      const height=(5.3+(variant%4)*0.58)*scale;
+      const kind=i%3===0?"brute":i%2===0?"spitter":"crawler";
+      return <CemeteryHangingMonster key={`hanging-${i}`} position={[x,height*0.76-1.65,z]} kind={kind}/>;
     })}
     <group position={[54,0,-0.7]}>
       <mesh position={[0,1.7,0]}><boxGeometry args={[7,3.4,2.8]}/><meshStandardMaterial color="#39333a" roughness={1}/></mesh>
