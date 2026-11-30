@@ -2721,7 +2721,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
     if(stage===2)setHDZoom(1);
     onStageChange(stage);
   };
-  return <div ref={viewportRef} className={`game-viewport${isPhase3?" tps-mode":""}`}
+  return <div ref={viewportRef} className={`game-viewport${isPhase3?" tps-mode":""}${worldPhase===7?" cave-boss-mode":""}`}
     onContextMenu={e=>{if(isPhase3)e.preventDefault();}}
     onPointerDown={e=>{
       if(!isPhase3||paused)return;
