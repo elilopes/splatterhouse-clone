@@ -1494,8 +1494,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const target=nearest(2.15,1.35,-0.2);
     if(!target){breakNearbyGrave();return;}
     const headH=target.kind==="crawler"?1.05:target.kind==="brute"?1.95:1.65;
+    if(target.boss){target.health=Math.max(0,target.health-1);onBossHealth(target.health,100);target.vx=attackDirection.current.x*1.2;target.vz=attackDirection.current.z*1.2;spawnGore(target.x,2.0,target.z,8,2.8);setEnemyVersion(v=>v+1);return;}
     if(target.kind==="brute"&&target.health>1){
-      target.health-=1;if(target.boss)onBossHealth(target.health,100);
+      target.health-=1;
       target.vx=attackDirection.current.x*4.4;
       target.vz=attackDirection.current.z*4.4;
       target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
@@ -2384,7 +2385,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         item.vy-=10.5*dt;item.vx*=Math.max(0,1-dt*0.12);item.vz*=Math.max(0,1-dt*0.12);
         const hit=enemies.current.find(e=>e.alive&&Math.hypot(e.x-item.x,e.z-item.z)<0.82&&item.y<groundYAt(e.z)+2.15);
         if(hit){
-          hit.health-=hit.kind==="brute"?1:2;if(hit.boss)onBossHealth(hit.health,100);hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=0.75;
+          if(hit.boss){hit.health=Math.max(0,hit.health-15);onBossHealth(hit.health,100);}
+          else hit.health-=hit.kind==="brute"?1:2;
+          hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=0.75;
           spawnGore(hit.x,groundYAt(hit.z)+0.9,hit.z,10,3.8);
           if(hit.health<=0){hit.alive=false;hit.bodyState="falling";addBloodPool(hit.x,hit.z,0.9);onKill();onScore(100);}
           item.thrown=false;item.age=99;throwableChanged=true;setEnemyVersion(v=>v+1);
