@@ -436,30 +436,54 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
       <mesh position={[0,1.85,1.1]} rotation={[-0.48,0,0]}><boxGeometry args={[0.16,0.16,7.8]}/><meshStandardMaterial color={wood}/></mesh>
       {Array.from({length:9},(_,i)=><mesh key={i} position={[0,0.35+i*0.36,4.1-i*0.62]}><boxGeometry args={[0.13,0.72,0.13]}/><meshStandardMaterial color={wood}/></mesh>)}
     </group>)}
+    {/* Secret-garden cabinet and concealed passage, opened with E/G when nearby. */}
+    <group position={[13.0,0,-15.25]}>
+      {!secretGardenOpen.current?<group>
+        <mesh position={[0,1.65,0]} castShadow><boxGeometry args={[2.3,3.25,0.48]}/><meshStandardMaterial color="#38251c" roughness={0.92}/></mesh>
+        <mesh position={[-0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
+        <mesh position={[0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
+        <mesh position={[0,1.65,0.31]}><boxGeometry args={[0.12,2.95,0.07]}/><meshStandardMaterial color="#211710"/></mesh>
+        <mesh position={[0.82,1.6,0.35]}><sphereGeometry args={[0.09,12,10]}/><meshStandardMaterial color="#b18a54" metalness={0.5}/></mesh>
+      </group>:<group position={[0,0,-0.15]}>
+        <mesh position={[0,3.2,-2.1]}><boxGeometry args={[5.5,6.4,0.12]}/><meshStandardMaterial color="#17251b" roughness={1}/></mesh>
+        <mesh position={[0,0.02,-4.1]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[7.4,10.5]}/><meshStandardMaterial color="#34502a" roughness={0.9}/></mesh>
+        {Array.from({length:28},(_,i)=><group key={"secret-plant-"+i} position={[-3.1+(i%7)*0.95,0,-2.2-Math.floor(i/7)*1.75]} rotation={[0,(i%3)*0.7,0]}>
+          <mesh position={[0,0.55,0]}><cylinderGeometry args={[0.05,0.08,1.1,8]}/><meshStandardMaterial color="#284525"/></mesh>
+          {[-1,1].map(side=><mesh key={side} position={[side*0.25,0.75,0]} rotation={[0,0,side*0.65]}><capsuleGeometry args={[0.16,0.58,5,10]}/><meshStandardMaterial color={i%2?"#4f7737":"#28603a"}/></mesh>)}
+        </group>)}
+        {Array.from({length:12},(_,i)=><mesh key={"garden-bloom-"+i} position={[-2.7+(i%6)*0.95,0.42,-1.7-Math.floor(i/6)*2.5]}><sphereGeometry args={[0.16,10,8]}/><meshStandardMaterial color={i%2?"#b44963":"#d0b45b"}/></mesh>)}
+      </group>}
+    </group>
+    {secretGardenOpen.current&&<group position={[13.0,0,-21.3]}>
+      <mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[5.5,8.5]}/><meshStandardMaterial color="#3a5730"/></mesh>
+      {Array.from({length:18},(_,i)=><mesh key={"garden-rock-"+i} position={[-2.3+(i%6)*0.9,0.18,-3.1+Math.floor(i/6)*2.1]} scale={[0.45,0.22,0.36]}><sphereGeometry args={[1,12,10]}/><meshStandardMaterial color="#4b5540"/></mesh>)}
+    </group>}
     {/* Old, sagging sofa abandoned beside the carpet. */}
-    <group position={[-10.2,0,1.8]} rotation={[0,0.18,0]}>
+    {!brokenHallFurniture.current.has("sofa")&&<group position={[-10.2,0,1.8]} rotation={[0,0.18,0]}>
       <mesh position={[0,0.62,0]} castShadow><boxGeometry args={[3.8,0.55,1.35]}/><meshStandardMaterial color="#49302b" roughness={1}/></mesh>
       <mesh position={[0,1.25,-0.52]} rotation={[-0.08,0,0]} castShadow><boxGeometry args={[3.7,1.25,0.32]}/><meshStandardMaterial color="#382421" roughness={1}/></mesh>
       {[-1.82,1.82].map(x=><mesh key={x} position={[x,0.95,0]}><boxGeometry args={[0.38,0.95,1.45]}/><meshStandardMaterial color="#33201d" roughness={1}/></mesh>)}
       {[-1.35,0,1.28].map(x=><mesh key={x} position={[x,0.94,0.05]} rotation={[0,0,(x===0?0.12:-0.08)]}><boxGeometry args={[1.12,0.28,1.05]}/><meshStandardMaterial color={x===0?"#5a3932":"#432b27"} roughness={1}/></mesh>)}
       {[-1.45,1.45].map(x=><mesh key={x} position={[x,0.22,0.42]}><boxGeometry args={[0.16,0.42,0.16]}/><meshStandardMaterial color={darkWood}/></mesh>)}
       <mesh position={[0,1.4,-0.33]} rotation={[0,0,-0.16]}><boxGeometry args={[0.85,0.16,0.025]}/><meshStandardMaterial color="#1d1514"/></mesh>
-    </group>
+    </group>}
+    {brokenHallFurniture.current.has("sofa")&&Array.from({length:14},(_,i)=><mesh key={"sofa-debris-"+i} position={[-10.2+(i%5)*0.6,0.12+(i%3)*0.14,1.8+Math.floor(i/5)*0.45]} rotation={[0.1,i*0.4,0.2]}><boxGeometry args={[0.55,0.18,0.22]}/><meshStandardMaterial color={i%2?"#49302b":"#382421"}/></mesh>)
     {/* Two overturned chairs; the second has a visibly missing fourth leg. */}
-    <group position={[8.4,0.18,4.8]} rotation={[0.18,0.15,1.02]}>
+    {!brokenHallFurniture.current.has("chairA")&&<group position={[8.4,0.18,4.8]} rotation={[0.18,0.15,1.02]}>
       <mesh position={[0,0,0]}><boxGeometry args={[1.15,0.18,1.05]}/><meshStandardMaterial color="#503526" roughness={0.94}/></mesh>
       <mesh position={[0,0.63,-0.43]}><boxGeometry args={[1.12,1.12,0.16]}/><meshStandardMaterial color="#3b261e" roughness={0.94}/></mesh>
       {[-1,1].map(x=><mesh key={x} position={[x*0.46,-0.58,0.38]} rotation={[0,0,-0.12]}><boxGeometry args={[0.13,1.05,0.13]}/><meshStandardMaterial color="#39251b"/></mesh>)}
       {[-1,1].map(x=><mesh key={"rear-"+x} position={[x*0.46,-0.58,-0.39]}><boxGeometry args={[0.13,1.05,0.13]}/><meshStandardMaterial color="#39251b"/></mesh>)}
     </group>
-    <group position={[-7.8,0.16,-7.1]} rotation={[0.12,-0.28,-0.92]}>
+    {!brokenHallFurniture.current.has("chairB")&&<group position={[-7.8,0.16,-7.1]} rotation={[0.12,-0.28,-0.92]}>
       <mesh position={[0,0,0]}><boxGeometry args={[1.12,0.18,1.02]}/><meshStandardMaterial color="#60402c" roughness={0.95}/></mesh>
       <mesh position={[0,0.62,-0.42]}><boxGeometry args={[1.1,1.1,0.16]}/><meshStandardMaterial color="#493021" roughness={0.95}/></mesh>
       {[-1,1].map(x=><mesh key={x} position={[x*0.44,-0.58,0.38]}><boxGeometry args={[0.13,1.0,0.13]}/><meshStandardMaterial color="#493021"/></mesh>)}
       <mesh position={[-0.44,-0.58,-0.38]}><boxGeometry args={[0.13,1.0,0.13]}/><meshStandardMaterial color="#493021"/></mesh>
       {/* Broken stump and splintered edge where the fourth leg should be. */}
       <mesh position={[0.44,-0.28,-0.38]} rotation={[0,0,0.34]}><boxGeometry args={[0.14,0.42,0.14]}/><meshStandardMaterial color="#765037"/></mesh>
-    </group>
+    </group>}
+    {brokenHallFurniture.current.has("chairB")&&Array.from({length:8},(_,i)=><mesh key={"chairB-debris-"+i} position={[-7.8+(i%4)*0.4,0.1,-7.1+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0]}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#60402c"/></mesh>)
     {/* Dusty side tables, toppled debris and dim wall lamps add scale to the hall. */}
     {[-13.6,13.6].map(x=><group key={"side-lamp-"+x} position={[x,4.8,-8]}>
       <mesh><boxGeometry args={[0.32,2.4,0.32]}/><meshStandardMaterial color="#211613"/></mesh>
@@ -548,6 +572,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const destroyedGraves=useRef(new Set<number>());
   const attackCooldown=useRef(0),grabCooldown=useRef(0),slideCooldown=useRef(0),jumpVelocity=useRef(0),grounded=useRef(true);const specialJumpActive=useRef(false),specialJumpVel=useRef({x:0,z:0}),specialJumpCooldown=useRef(0),escorraoCooldown=useRef(0),escorraoVel=useRef({x:0,z:0}),escorraoHitIds=useRef(new Set<number>()),jumpKickHitIds=useRef(new Set<number>());
   const [,setEnemyVersion]=useState(0);
+  const secretGardenOpen=useRef(false);
+  const brokenHallFurniture=useRef(new Set<"sofa"|"chairA"|"chairB">());
+  const [hallPropsVersion,setHallPropsVersion]=useState(0);
   const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
   const keys=useRef(new Set<string>());
 
@@ -1372,7 +1399,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
 
   useEffect(()=>{
-    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();if(k==="k"&&phase!==3)doGrab();if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="z")doSpecialStrike("sweep");if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if(k==="e"||k==="g")doPickup();if(k==="v"&&phase===3){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&phase===3&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
+    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();if(k==="k"&&phase!==3)doGrab();if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="z")doSpecialStrike("sweep");if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if(k==="e"){if(phase===2&&player.current&&Math.hypot(player.current.position.x-13.0,player.current.position.z+15.2)<2.0&&!secretGardenOpen.current){secretGardenOpen.current=true;setHallPropsVersion(v=>v+1);}else doPickup();}if(k==="g")doPickup();if(k==="v"&&phase===3){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&phase===3&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
     const up=(e:KeyboardEvent)=>keys.current.delete(e.key.toLowerCase());
     window.addEventListener("keydown",down);window.addEventListener("keyup",up);return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
   });
@@ -1475,7 +1502,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }else{
           const px=player.current.position.x,pz=player.current.position.z,py=player.current.position.y;
           const nextX=THREE.MathUtils.clamp(px+stepX,-15.1,15.1);
-          const nextZ=THREE.MathUtils.clamp(pz+stepZ,-17.25,28.4);
+          const nextZ=THREE.MathUtils.clamp(pz+stepZ,secretGardenOpen.current&&Math.abs(px-13.0)<3.2?-25.5:-17.25,28.4);
           const onDeckNow=upperDeckAccess.current&&py>=2.5&&Math.abs(px)<=12.0&&pz>=-17.25&&pz<=-1.65;
           const inStairCorridor=Math.abs(px)<=2.95&&pz>=-2.45&&pz<=5.55;
           const onStairNow=upperDeckAccess.current&&inStairCorridor;
@@ -1495,10 +1522,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           const blockedByStairRail=(x:number,z:number)=>onStairNow&&!onDeckNow&&z<5.35&&Math.abs(x)>2.85&&Math.abs(x)>=Math.abs(px);
           const blockedByDeckEdge=(x:number,z:number)=>onDeckNow&&(Math.abs(x)>11.9||(Math.abs(x)>2.82&&z>-1.75&&(Math.abs(x)>=Math.abs(px)||z>=pz)));
           const blockedByFurniture=(x:number,z:number)=>{
-            const sofa=((x+10.2)/2.45)**2+((z-1.8)/1.22)**2<1;
-            const chairA=Math.hypot(x-8.4,z-4.8)<0.92;
-            const chairB=Math.hypot(x+7.8,z+7.1)<0.88;
-            return py<0.55&&(sofa||chairA||chairB);
+            const sofa=!brokenHallFurniture.current.has("sofa")&&((x+10.2)/2.45)**2+((z-1.8)/1.22)**2<1;
+            const chairA=!brokenHallFurniture.current.has("chairA")&&Math.hypot(x-8.4,z-4.8)<0.92;
+            const chairB=!brokenHallFurniture.current.has("chairB")&&Math.hypot(x+7.8,z+7.1)<0.88;
+            const cabinet=!secretGardenOpen.current&&Math.abs(x-13.0)<1.25&&z<-14.1&&z>-16.5;
+            const gardenWall=!secretGardenOpen.current&&Math.abs(x-13.0)<2.8&&z<-17.2;
+            return py<0.55&&(sofa||chairA||chairB||cabinet||gardenWall);
           };
           const canMove=(x:number,z:number)=>!blockedByStair(x,z)&&!blockedByStairRail(x,z)&&!blockedByDeckEdge(x,z)&&!blockedByFurniture(x,z);
           if(canMove(nextX,pz))player.current.position.x=nextX;
