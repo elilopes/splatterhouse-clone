@@ -85,3 +85,19 @@
 @media(max-width:850px){.secret-cabinet-hint{bottom:158px;min-width:190px;padding:8px 12px}}
 .title-content .title-logo-heading{margin:18px 0 14px;font-size:0;letter-spacing:normal;text-shadow:none;line-height:0}
 .title-logo{display:block;width:min(640px,88vw);max-width:100%;height:auto;margin:0 auto;border-radius:6px;filter:drop-shadow(0 8px 24px rgba(0,0,0,.78))}
+
+
+/* Rick: cinco vidas e barra de energia especial em três alturas progressivas. */
+.rick-energy-hud{width:min(430px,58vw);gap:8px;}
+.rick-lives-label{font-size:9px;font-weight:950;letter-spacing:.13em;color:#f3d6d7;white-space:nowrap;}
+.rick-hearts{display:flex;align-items:center;gap:2px;white-space:nowrap;}
+.rick-heart{font-size:17px;line-height:1;color:#49363a;text-shadow:0 1px 2px #000;}
+.rick-heart.is-full{color:#ed3d49;text-shadow:0 0 7px #a51b28,0 1px 2px #000;}
+.rick-energy-track{height:16px;align-items:flex-end;gap:0;border:0;border-bottom:2px solid #a88e8e;overflow:hidden;background:#201719;}
+.rick-energy-segment{align-self:flex-end;flex-shrink:0;}
+.rick-energy-segment.energy-green{height:5px;}
+.rick-energy-segment.energy-yellow{height:10px;}
+.rick-energy-segment.energy-red{height:15px;}
+.rick-death-overlay{z-index:12;text-align:center;padding:24px;background:rgba(12,3,5,.92);}
+.rick-death-overlay h2{color:#ff4b54;font-size:clamp(30px,5vw,54px);letter-spacing:.16em;text-shadow:0 0 20px #a31320;}
+@media(max-width:850px){.rick-energy-hud{width:min(370px,88vw);gap:5px;padding:5px 6px}.rick-heart{font-size:15px}.rick-lives-label,.rick-energy-label,.rick-energy-value{font-size:8px}.rick-energy-track{height:14px}}
