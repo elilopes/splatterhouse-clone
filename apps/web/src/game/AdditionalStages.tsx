@@ -195,11 +195,19 @@ export function CaveBossArena() {
   return <group>
     <color attach="background" args={["#090609"]}/>
     <fog attach="fog" args={["#090609",18,48]}/>
+    <group rotation={[0.075,0,0]}>
     <Stone position={[0,-0.42,0]} scale={[30,0.8,18]} color="#292329"/>
     <Stone position={[0,5.5,-8.6]} scale={[30,11,0.8]} color="#211b23"/>
     <Stone position={[-14.7,4.8,0]} scale={[0.8,9.6,18]} color="#1b171e"/>
     <Stone position={[14.7,4.8,0]} scale={[0.8,9.6,18]} color="#1b171e"/>
     <Stone position={[0,10.4,0]} scale={[30,0.7,18]} color="#17131a"/>
+    {Array.from({length:52},(_,i)=>{
+      const x=-14.1+(i%13)*2.35;
+      const y=0.65+Math.floor(i/13)*2.55+((i*7)%5)*0.24;
+      const z=-8.05-((i*11)%4)*0.13;
+      const size=0.42+((i*13)%7)*0.12;
+      return <mesh key={`wall-rock-${i}`} position={[x,y,z]} rotation={[((i*3)%7)*0.08,((i*5)%9)*0.1,((i*7)%11)*0.07]} scale={[size*1.45,size,size*0.62]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color={i%3===0?"#51434a":i%3===1?"#392f37":"#62515a"} roughness={0.98}/></mesh>;
+    })}
     {Array.from({length:19},(_,i)=><mesh key={`stal-${i}`} position={[-13.5+i*1.5,8.8-(i%4)*0.42,-5.9+(i%3)*0.5]} rotation={[0,0,Math.PI]}><coneGeometry args={[0.38+(i%3)*0.12,1.6+(i%4)*0.5,6]}/><meshStandardMaterial color={i%2?"#3c3039":"#4a3a43"} roughness={1}/></mesh>)}
     {Array.from({length:15},(_,i)=><mesh key={`rock-${i}`} position={[-13.2+i*1.85,0.25+(i%3)*0.12,5.7+(i%2)*0.45]} scale={[0.7+(i%3)*0.25,0.6+(i%4)*0.22,0.65]}><dodecahedronGeometry args={[1,0]}/><meshStandardMaterial color="#302630" roughness={1}/></mesh>)}
     {[-12,-8,-4,0,4,8,12].map((x,i)=><group key={`torch-${i}`} position={[x,3.4,-7.8]}><mesh position={[0,0.45,0]}><cylinderGeometry args={[0.08,0.12,0.8,8]}/><meshStandardMaterial color="#34231d"/></mesh><mesh position={[0,0.98,0]}><icosahedronGeometry args={[0.2,1]}/><meshBasicMaterial color="#ff6a25"/></mesh><pointLight position={[0,1,0]} color={i%2?"#ff4b26":"#e68b42"} intensity={1.8} distance={8}/></group>)}
@@ -207,6 +215,7 @@ export function CaveBossArena() {
     <mesh position={[0,0.025,0]} rotation={[-Math.PI/2,0,0]}><circleGeometry args={[3.2,48]}/><meshStandardMaterial color="#171016" roughness={0.9}/></mesh>
     <mesh position={[0,0.04,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[3.05,3.18,48]}/><meshBasicMaterial color="#873143"/></mesh>
     <pointLight position={[0,7,0]} color="#a12c43" intensity={2.4} distance={20}/>
+    </group>
   </group>;
 }
 
