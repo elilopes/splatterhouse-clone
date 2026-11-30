@@ -1266,7 +1266,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     if(best<0)return false;
     destroyedGraves.current.add(best);
     const gx=-34+best*3.45,gz=(best%3-1)*1.0;
-    spawnSparks(gx,0.65,gz);onScore(25);setEnemyVersion(v=>v+1);
+    spawnSparks(gx,0.65,gz);
+    for(let piece=0;piece<4;piece++)throwableItems.current.push({id:nextEffectId.current++,kind:"stone",x:gx+(Math.random()-0.5)*0.42,y:groundYAt(gz,6)+0.55,z:gz+(Math.random()-0.5)*0.3,vx:(Math.random()-0.5)*3.2,vy:2.4+Math.random()*1.8,vz:(Math.random()-0.5)*2.2,rotation:Math.random()*Math.PI,held:false,thrown:true,age:0});
+    onScore(25);setEnemyVersion(v=>v+1);
     return true;
   };
 
@@ -1323,7 +1325,6 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       const pz=player.current?.position.z??0;
       const py=player.current?.position.y??0;
       const target=findShotgunTarget(px,pz);
-      if(!target)breakNearbyGrave();
       if(target){
         const dx=target.x-px;
         const dz=target.z-pz;
@@ -1344,7 +1345,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     }
 
     const e=nearest(equipped==="machete"?2.35:1.65,2.0,equipped==="machete"?-0.35:-0.2);
-    if(!e){breakNearbyGrave();return;}
+    if(!e){if(!equipped)breakNearbyGrave();return;}
 
     if(equipped==="machete"||equipped==="sickle"){
       if(e.kind==="brute"&&e.health>1){
