@@ -1397,9 +1397,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const attackHeld=c.attack||keys.current.has("j");
     if(!objectAction.current&&!superPunchCombo.current){
       if(c.superPunch&&!prior.superPunch)doSuperPunch();
-      if(attackHeld&&!prior.attack){if(heldThrowable.current!==null)doPickup();else doAttack();}
+      if(!superPunchCombo.current){if(attackHeld&&!prior.attack){if(heldThrowable.current!==null)doPickup();else doAttack();}
       if(c.grab&&!prior.grab)doGrab();if(c.jump&&!prior.jump)doJump();if(c.pickup&&!prior.pickup)doPickup();
-      if(c.slide&&!prior.slide)doSlide();if(c.sweep&&!prior.sweep)doSpecialStrike("sweep");if(c.headKick&&!prior.headKick)doHeadKick();if(c.superJump&&!prior.superJump)doSuperJump();if(c.escorrao&&!prior.escorrao)doEscorrao();
+      if(c.slide&&!prior.slide)doSlide();if(c.sweep&&!prior.sweep)doSpecialStrike("sweep");if(c.headKick&&!prior.headKick)doHeadKick();if(c.superJump&&!prior.superJump)doSuperJump();if(c.escorrao&&!prior.escorrao)doEscorrao();}
     }
     lastActions.current={attack:attackHeld,grab:c.grab,jump:c.jump,crouch:c.crouch,pickup:c.pickup,slide:c.slide,sweep:c.sweep,superJump:c.superJump,escorrao:c.escorrao,headKick:c.headKick,superPunch:c.superPunch};
     attackCooldown.current=Math.max(0,attackCooldown.current-dt);grabCooldown.current=Math.max(0,grabCooldown.current-dt);slideCooldown.current=Math.max(0,slideCooldown.current-dt);
