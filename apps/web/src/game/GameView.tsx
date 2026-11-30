@@ -85,7 +85,7 @@ type WorldControls = {
   horizontal:number; depth:number; attack:boolean; grab:boolean; jump:boolean; crouch:boolean; pickup:boolean; slide:boolean; sweep:boolean; superJump:boolean; escorrao:boolean; headKick:boolean; superPunch:boolean;
 };
 type TpsAimInput = { yawDelta:number; pitchDelta:number; ads:boolean; reload:boolean };
-type WorldProps = Omit<Props, "graphicsQuality"> & {
+type WorldProps = Omit<Props, "graphicsQuality" | "onRickDeath"> & {
   controls:React.MutableRefObject<WorldControls>;
   useHDCharacter:boolean;
   zoomTargetRef:React.MutableRefObject<number>;
