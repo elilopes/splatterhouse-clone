@@ -1846,7 +1846,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           const treeScale=0.78+(treeIndex%4)*0.12;
           const treeHeight=(5.3+(variant%4)*0.58)*treeScale;
           const monster=makeEnemy(nextEnemyId.current++,treeX,treeZ,treeIndex%3===0?"brute":treeIndex%2===0?"spitter":"crawler",treeIndex*1.7,true);
-          monster.y=groundYAt(treeZ,6)+treeHeight*0.76;
+          monster.y=groundYAt(treeZ,6)+treeHeight*0.76-1.3;
           monster.vy=-0.45;
           monster.bodyState="treeDrop";
           enemies.current.push(monster);
