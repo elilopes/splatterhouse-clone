@@ -5,7 +5,7 @@ import * as THREE from "three";
 import RickTaylorCharacter, { type RickMotion } from "./characters/RickTaylorCharacter";
 import { RickTaylorCharacter3DHDPlayer } from "./characters/RickTaylorCharacter3DHD";
 import { CORRIDOR_COVERS, CORRIDOR_DOORS, MansionCorridor3 } from "./MansionCorridor3";
-import { HauntedCemetery, MansionBasement, UndergroundDungeon } from "./AdditionalStages";
+import { CaveBossArena, CaveSkullBoss, HauntedCemetery, MansionBasement, UndergroundDungeon } from "./AdditionalStages";
 import { WebGPURenderer } from "three/webgpu";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
 
@@ -15,9 +15,9 @@ type Props = {
   onScore:(points:number)=>void;
   onKill:()=>void;
   paused:boolean;
-  onStageChange:(stage:1|2|3|4|5|6)=>void;
+  onStageChange:(stage:1|2|3|4|5|6|7)=>void;
   graphicsQuality:GraphicsQuality;
-  initialStage?:1|2|3|4|5|6;
+  initialStage?:1|2|3|4|5|6|7;
   onPhase3Clear?:()=>void;
   onRickDeath:()=>void;
 };
@@ -97,6 +97,7 @@ type WorldProps = Omit<Props, "graphicsQuality"> & {
   onHeldThrowableChange:(kind:ThrowableKind|null)=>void;
   onSecretCabinetHintChange:(visible:boolean)=>void;
   onRickHit:()=>void;
+  onBossHealth:(health:number,maxHealth:number)=>void;
 };
 type PipeAttackStyle = "bat" | "overhead";
 type PipeCombo = { steps:PipeAttackStyle[]; elapsed:number; stepIndex:number; hit:boolean };
@@ -606,7 +607,7 @@ function WeaponModel({ id }: {id:WeaponId}) {
   </group>;
 }
 
-function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit}:WorldProps) {
+function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,useHDCharacter,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit,onBossHealth}:WorldProps) {
   const { camera, set, size } = useThree();
   const orthoCamRef=useRef<THREE.OrthographicCamera|null>(null);
   const perspCamRef=useMemo(()=>new THREE.PerspectiveCamera(56,16/9,0.1,140),[]);
@@ -650,7 +651,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const pendingShotgun=useRef<{timer:number;targetId:number|null}|null>(null);
   const macheteAttackVariant=useRef<"head"|"arm">("head");
   const grabVariant=useRef<"throw"|"piledriver">("throw");
-  const [phase,setPhase]=useState<1|2|3|4|5|6>(initialStage);
+  const [phase,setPhase]=useState<1|2|3|4|5|6|7>(initialStage);
   const [initialEnemiesVisible,setInitialEnemiesVisible]=useState(false);
   const [equipped,setEquipped]=useState<WeaponId|null>(initialStage===1?"sickle":null);
   const facing=useRef(1);
@@ -819,6 +820,18 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],0,p[1],i*1.1,true)));
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);setEnemyVersion(v=>v+1);
   };
+  const enterPhase7=()=>{
+    if(!player.current)return;onStageLoading();setPhase(7);onStageChange(7);phase3ClearedSent.current=false;
+    player.current.position.set(-7,0,0);player.current.rotation.set(0,0,0);player.current.visible=true;
+    attackDirection.current={x:1,z:0};facing.current=1;setEquipped(null);motion.current.weapon=null;
+    enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];spitProjectiles.current=[];spitSplashes.current=[];
+    placeThrowableProps([{kind:"stone",x:-9,z:-3.7},{kind:"bone",x:-5,z:3.8},{kind:"stone",x:8,z:3.7},{kind:"crate",x:10,z:-3.7}],7);
+    const boss=makeEnemy(nextEnemyId.current++,6.0,0,"brute",0,true);boss.boss=true;boss.health=40;boss.spitCooldown=2.2;enemies.current.push(boss);
+    camera.position.set(0,6.4,19);camera.lookAt(0,3.0,0);
+    if(orthoCamRef.current){orthoCamRef.current.position.set(0,6.4,19);orthoCamRef.current.lookAt(0,3.0,0);}
+    onBossHealth(40,40);setEnemyVersion(v=>v+1);
+  };
+
   const enterPhase6=()=>{
     if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();setFallenTreeMonsters(new Set());
     player.current.position.set(-30,groundYAt(0,6),0);player.current.rotation.set(0,0,0);player.current.visible=true;
@@ -849,6 +862,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     rickVisibleSent.current=false;
     rickReadyFrames.current=0;
     onStageLoading();
+    if(initialStage===7){enterPhase7();return;}
     if(initialStage===6){enterPhase6();return;}
     if(initialStage===5){enterPhase5();return;}
     if(initialStage===4){enterPhase4();return;}
@@ -1599,13 +1613,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }else{
         const airScale=airSuperLeap?0.45:escorraoSliding?0.25:crouching?0.38:1;
         const stepX=(moving?v.x*4.25*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.x*dt:0)+(escorraoSliding?escorraoVel.current.x*dt:0);
-        const depthSpeed=phase===6?4.4:phase===2?4.25:2.1;
+        const depthSpeed=phase===6||phase===7?4.4:phase===2?4.25:2.1;
         const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0);
-        if(phase===1||phase===5||phase===6){
-          const depthLimit=phase===5?5.45:phase===6?5.35:1.35;
+        if(phase===1||phase===5||phase===6||phase===7){
+          const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
           const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
-          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):-32.0;
-          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,65.0);
+          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-12.8:-32.0;
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,phase===7?12.8:65.0);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,-depthLimit,depthLimit);
         }else{
           const px=player.current.position.x,pz=player.current.position.z,py=player.current.position.y;
@@ -2422,14 +2436,14 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       player.current.position.y=0;player.current.visible=true;
       if(player.current.position.z<=-18.3&&Math.abs(player.current.position.x)<2.4&&basementKeyCollected.current&&!enemies.current.some(e=>e.boss&&e.alive))enterPhase5();
     }else{
-      const depthLimit=phase===5?5.45:phase===6?5.35:1.35;
+      const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
       const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
-      const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):-32.0;
-      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,65.0);
+      const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-12.8:-32.0;
+      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,phase===7?12.8:65.0);
       player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-depthLimit,depthLimit);
       player.current.position.y=phase===6?groundYAt(player.current.position.z):0;player.current.visible=true;
       if(phase===5&&player.current.position.x>=63.5)enterPhase6();
-      if(phase===6&&player.current.position.x>=63.5&&!enemies.current.some(e=>e.boss&&e.alive)&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
+      if((phase===6&&player.current.position.x>=63.5||phase===7&&!enemies.current.some(e=>e.boss&&e.alive))&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
     }
 
     const targetX=player.current.position.x;
@@ -2520,7 +2534,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         <pointLight key={`corridor-light-${lz}`} position={[0,3.55,lz]} intensity={14} distance={18} decay={1.65} color="#ffb37e"/>
       ))}
     </>}
-    {phase===1?<Exterior/>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>}
+    {phase===1?<Exterior/>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:phase===6?<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>:<CaveBossArena/>}
     {phase===4&&!basementKeyCollected.current&&<group position={[4,0.7,11]}><mesh rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.28,0.055,8,18]}/><meshStandardMaterial color="#d9b44e" metalness={0.72} roughness={0.25} emissive="#6d4a12" emissiveIntensity={0.55}/></mesh><mesh position={[0,-0.22,0]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[0.035,0.035,0.55,8]}/><meshStandardMaterial color="#c8a044" metalness={0.72}/></mesh><pointLight intensity={0.8} distance={3} color="#e4b84d"/></group>}
     {phase===1&&<group position={[-24,0,0]}><mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[0.48,0.56,32]}/><meshBasicMaterial color="#7d342d"/></mesh></group>}
     <group ref={player}>{useHDCharacter
@@ -2534,9 +2548,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       </mesh>
     ))}
 
-    {enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,Math.PI]:undefined} scale={e.boss?2.15:1}>
-      <MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>
-      {e.boss&&<group>
+    {enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,Math.PI]:undefined} scale={e.boss?(phase===7?1:2.15):1}>
+      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<24}/>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
+      {e.boss&&phase!==7&&<group>
         <mesh position={[-0.42,0.52,0.2]} rotation={[0.2,0.3,0.4]}><boxGeometry args={[0.34,0.42,0.3]}/><meshStandardMaterial color="#6b4842" roughness={0.9}/></mesh>
         <mesh position={[0.46,0.78,-0.08]} rotation={[0.4,0.1,-0.3]}><boxGeometry args={[0.28,0.5,0.26]}/><meshStandardMaterial color="#8a6251" roughness={0.9}/></mesh>
         <mesh position={[0,1.35,0.18]}><sphereGeometry args={[0.22,10,8]}/><meshStandardMaterial color="#b5a38b" roughness={0.9}/></mesh>
@@ -2598,7 +2612,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
 
 export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear,onRickDeath}:Props) {
   const [rendererMode,setRendererMode]=useState<"webgpu"|"webgl"|null>(null);
-  const [worldPhase,setWorldPhase]=useState<1|2|3|4|5|6>(initialStage);
+  const [worldPhase,setWorldPhase]=useState<1|2|3|4|5|6|7>(initialStage);
   const [phaseLoading,setPhaseLoading]=useState(true);
   const viewportRef=useRef<HTMLDivElement>(null);
   const zoomTargetRef=useRef(1);
@@ -2618,6 +2632,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
   const [hearts,setHearts]=useState(5);const hitsTakenRef=useRef(0);const rickDeadRef=useRef(false);
+  const [bossHealth,setBossHealth]=useState({health:40,max:40});
   const handleRickHit=()=>{if(rickDeadRef.current)return;hitsTakenRef.current=Math.min(5,hitsTakenRef.current+1);setHearts(5-hitsTakenRef.current);if(hitsTakenRef.current>=5){rickDeadRef.current=true;onRickDeath();}};
   const handleKill=()=>{energyRef.current=Math.min(100,energyRef.current+12);setEnergy(energyRef.current);onKill();};
   const spendEnergy=(amount:number)=>{if(energyRef.current<amount)return false;energyRef.current-=amount;setEnergy(energyRef.current);return true;};
@@ -2695,7 +2710,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const setAction=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick"|"superPunch",value:boolean)=>{controls.current[key]=value;};
   const press=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick"|"superPunch")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,true);};
   const release=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick"|"superPunch")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,false);};
-  const handleStageChange=(stage:1|2|3|4|5|6)=>{
+  const handleStageChange=(stage:1|2|3|4|5|6|7)=>{
     setWorldPhase(stage);
     if(stage===2)setHDZoom(1);
     onStageChange(stage);
@@ -2791,7 +2806,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} useHDCharacter={useHDCharacter} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(
@@ -2814,6 +2829,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
       <button type="button" className="hd-zoom-btn" aria-label="Aproximar câmera" disabled={zoomDisplay>=2.39} onClick={()=>setHDZoom(zoomTargetRef.current+0.2)}>+</button>
     </div>}
     {showSecretCabinetHint&&<div className="secret-cabinet-hint" role="status"><strong>ARMÁRIO SECRETO</strong><span>Pressione <b>E</b> para abrir</span></div>}
+    {worldPhase===7&&<div className="boss-health-hud" role="progressbar" aria-label="Energia do chefe" aria-valuemin={0} aria-valuemax={bossHealth.max} aria-valuenow={bossHealth.health}><span>GUARDIÃO DA CAVERNA</span><div><i style={{width:`${Math.max(0,bossHealth.health)/bossHealth.max*100}%`}}/></div></div>}
     <div className="rick-energy-hud" aria-label={`Vidas de Rick: ${hearts} de 5; energia especial: ${energy}%`}>
       <span className="rick-lives-label">VIDAS</span>
       <div className="rick-hearts" aria-label={`${hearts} corações restantes`}>{Array.from({length:5},(_,i)=><span key={i} className={i<hearts?"rick-heart is-full":"rick-heart"}>♥</span>)}</div>
