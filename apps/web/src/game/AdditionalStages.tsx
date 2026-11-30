@@ -189,3 +189,46 @@ export function HauntedCemetery({destroyedGraves,fallenMonsters}:{destroyedGrave
     </group>
   </>;
 }
+
+
+export function CaveBossArena() {
+  return <group>
+    <color attach="background" args={["#090609"]}/>
+    <fog attach="fog" args={["#090609",18,48]}/>
+    <Stone position={[0,-0.42,0]} scale={[30,0.8,18]} color="#292329"/>
+    <Stone position={[0,5.5,-8.6]} scale={[30,11,0.8]} color="#211b23"/>
+    <Stone position={[-14.7,4.8,0]} scale={[0.8,9.6,18]} color="#1b171e"/>
+    <Stone position={[14.7,4.8,0]} scale={[0.8,9.6,18]} color="#1b171e"/>
+    <Stone position={[0,10.4,0]} scale={[30,0.7,18]} color="#17131a"/>
+    {Array.from({length:19},(_,i)=><mesh key={`stal-${i}`} position={[-13.5+i*1.5,8.8-(i%4)*0.42,-5.9+(i%3)*0.5]} rotation={[0,0,Math.PI]}><coneGeometry args={[0.38+(i%3)*0.12,1.6+(i%4)*0.5,6]}/><meshStandardMaterial color={i%2?"#3c3039":"#4a3a43"} roughness={1}/></mesh>)}
+    {Array.from({length:15},(_,i)=><mesh key={`rock-${i}`} position={[-13.2+i*1.85,0.25+(i%3)*0.12,5.7+(i%2)*0.45]} scale={[0.7+(i%3)*0.25,0.6+(i%4)*0.22,0.65]}><dodecahedronGeometry args={[1,0]}/><meshStandardMaterial color="#302630" roughness={1}/></mesh>)}
+    {[-12,-8,-4,0,4,8,12].map((x,i)=><group key={`torch-${i}`} position={[x,3.4,-7.8]}><mesh position={[0,0.45,0]}><cylinderGeometry args={[0.08,0.12,0.8,8]}/><meshStandardMaterial color="#34231d"/></mesh><mesh position={[0,0.98,0]}><icosahedronGeometry args={[0.2,1]}/><meshBasicMaterial color="#ff6a25"/></mesh><pointLight position={[0,1,0]} color={i%2?"#ff4b26":"#e68b42"} intensity={1.8} distance={8}/></group>)}
+    {[-10,-5,0,5,10].map((x,i)=><group key={`crystal-${i}`} position={[x,0.1,4.7]}><mesh position={[0,0.75,0]} rotation={[0,0,(i%2?-.16:.16)]}><octahedronGeometry args={[0.65+(i%3)*0.18,0]}/><meshStandardMaterial color="#632b3b" emissive="#2b0b18" emissiveIntensity={0.45} roughness={0.28} metalness={0.25}/></mesh><pointLight position={[0,0.9,0]} color="#9b263f" intensity={0.5} distance={3}/></group>)}
+    <mesh position={[0,0.025,0]} rotation={[-Math.PI/2,0,0]}><circleGeometry args={[3.2,48]}/><meshStandardMaterial color="#171016" roughness={0.9}/></mesh>
+    <mesh position={[0,0.04,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[3.05,3.18,48]}/><meshBasicMaterial color="#873143"/></mesh>
+    <pointLight position={[0,7,0]} color="#a12c43" intensity={2.4} distance={20}/>
+  </group>;
+}
+
+export function CaveSkullBoss({hurt=false}:{hurt?:boolean}) {
+  const armor=hurt?"#a92c2d":"#781c25";
+  return <group>
+    {/* Heavy red torso and layered shoulder armor */}
+    <mesh position={[0,1.72,0]} scale={[0.78,0.95,0.48]} castShadow><capsuleGeometry args={[0.48,0.72,8,16]}/><meshStandardMaterial color={armor} metalness={0.42} roughness={0.3}/></mesh>
+    <mesh position={[0,1.05,0.02]} scale={[0.62,0.48,0.43]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color="#4d171d" metalness={0.35} roughness={0.42}/></mesh>
+    {[-1,1].map(side=><group key={side} position={[side*0.82,2.2,0]} rotation={[0,0,-side*0.12]}><mesh scale={[0.56,0.42,0.5]} castShadow><icosahedronGeometry args={[1,1]}/><meshStandardMaterial color="#a52c32" metalness={0.48} roughness={0.28}/></mesh><mesh position={[side*0.08,-0.38,0.02]} rotation={[0,0,side*0.12]}><capsuleGeometry args={[0.22,0.82,6,10]}/><meshStandardMaterial color="#671821" metalness={0.36}/></mesh></group>)}
+    {/* Skull face and oversized bone crown */}
+    <mesh position={[0,3.0,0.22]} scale={[0.68,0.74,0.48]} castShadow><sphereGeometry args={[1,24,18]}/><meshStandardMaterial color="#d8d3c5" roughness={0.72}/></mesh>
+    <mesh position={[0,3.55,0.18]} scale={[0.78,0.32,0.52]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color="#e2ddce" roughness={0.64}/></mesh>
+    {[-0.28,0.28].map(x=><mesh key={x} position={[x,3.02,0.64]} scale={[0.2,0.18,0.07]}><sphereGeometry args={[1,14,10]}/><meshBasicMaterial color="#160d12"/></mesh>)}
+    <mesh position={[0,2.72,0.66]} rotation={[0,0,Math.PI]}><coneGeometry args={[0.14,0.28,5]}/><meshStandardMaterial color="#786d61"/></mesh>
+    <mesh position={[0,2.42,0.59]} scale={[0.36,0.12,0.08]}><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#30242a"/></mesh>
+    {Array.from({length:6},(_,i)=><mesh key={i} position={[-0.27+i*0.108,2.39,0.68]}><boxGeometry args={[0.055,0.16,0.05]}/><meshStandardMaterial color="#eee7d8"/></mesh>)}
+    {/* Red horns, spine plates and glowing eyes */}
+    {[-1,1].map(side=><group key={`horn-${side}`} position={[side*0.5,3.58,0.12]} rotation={[0,0,-side*0.38]}><mesh position={[0,0.26,0]}><coneGeometry args={[0.18,0.78,7]}/><meshStandardMaterial color="#a51f2a" metalness={0.4}/></mesh><mesh position={[0,0.04,0.12]}><sphereGeometry args={[0.16,12,10]}/><meshStandardMaterial color="#ef3b35" emissive="#9e1414" emissiveIntensity={0.8}/></mesh></group>)}
+    {[-0.28,0.28].map(x=><mesh key={`eye-${x}`} position={[x,3.05,0.705]}><sphereGeometry args={[0.075,12,10]}/><meshBasicMaterial color="#ff2424"/></mesh>)}
+    {[-0.38,-0.12,0.12,0.38].map((x,i)=><mesh key={`plate-${i}`} position={[x,1.85,-0.43]} rotation={[0,0,(i-1.5)*0.12]}><coneGeometry args={[0.16,0.52,5]}/><meshStandardMaterial color="#d03a35" metalness={0.5}/></mesh>)}
+    {[-1,1].map(side=><group key={`leg-${side}`} position={[side*0.38,0.62,0]}><mesh position={[0,-0.2,0]} scale={[0.28,0.62,0.32]} castShadow><capsuleGeometry args={[0.22,0.48,6,10]}/><meshStandardMaterial color="#571821" metalness={0.3}/></mesh><mesh position={[0,-0.55,0.18]} scale={[0.4,0.18,0.58]}><boxGeometry args={[1,1,1]}/><meshStandardMaterial color="#9d252d" metalness={0.35}/></mesh></group>)}
+    <pointLight position={[0,3.05,0.9]} color="#e72b30" intensity={0.75} distance={3}/>
+  </group>;
+}
