@@ -101,3 +101,10 @@
 .rick-death-overlay{z-index:12;text-align:center;padding:24px;background:rgba(12,3,5,.92);}
 .rick-death-overlay h2{color:#ff4b54;font-size:clamp(30px,5vw,54px);letter-spacing:.16em;text-shadow:0 0 20px #a31320;}
 @media(max-width:850px){.rick-energy-hud{width:min(370px,88vw);gap:5px;padding:5px 6px}.rick-heart{font-size:15px}.rick-lives-label,.rick-energy-label,.rick-energy-value{font-size:8px}.rick-energy-track{height:14px}}
+
+
+.boss-health-hud{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:7;width:min(470px,58vw);display:grid;gap:6px;padding:8px 12px;background:rgba(10,7,11,.88);border:1px solid #8b3943;box-shadow:0 5px 22px #000a;pointer-events:none;text-align:center}
+.boss-health-hud span{font-size:10px;font-weight:950;letter-spacing:.2em;color:#f1d7d5;text-shadow:0 1px 4px #000}
+.boss-health-hud>div{height:13px;background:#20151a;border:1px solid #75404a;overflow:hidden;box-shadow:inset 0 1px 4px #000}
+.boss-health-hud i{display:block;height:100%;background:linear-gradient(180deg,#ff5a54 0%,#c51d2b 55%,#74101b 100%);box-shadow:0 0 12px #f02d3a;transition:width .18s ease-out}
+@media(max-width:850px){.boss-health-hud{top:76px;width:min(340px,82vw);padding:6px 8px}.boss-health-hud span{font-size:8px}.boss-health-hud>div{height:11px}}
