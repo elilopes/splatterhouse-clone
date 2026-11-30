@@ -2245,8 +2245,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         if(player.current){
           const pushX=player.current.position.x-e.x,pushZ=player.current.position.z-e.z;
           const pushLength=Math.max(0.001,Math.hypot(pushX,pushZ));
-          player.current.position.x+=pushX/pushLength*0.48;
-          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,-5.35,5.35);
+          const minX=phase===3?-2.76:phase===1||phase===5||phase===6?-32.0:phase===2?-15.1:-15.5;
+          const maxX=phase===3?2.76:phase===1||phase===5||phase===6?65.0:phase===2?15.1:15.5;
+          const minZ=phase===1?-1.35:phase===3?-38.2:phase===2||phase===4?-19.5:-5.35;
+          const maxZ=phase===1?1.35:phase===3?29.1:phase===2||phase===4?25.5:5.35;
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+pushX/pushLength*0.48,minX,maxX);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,minZ,maxZ);
         }
       }
     });
