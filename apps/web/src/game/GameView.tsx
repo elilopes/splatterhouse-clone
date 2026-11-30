@@ -1110,6 +1110,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         hitMarkerKind.current=isHeadshot?"head":"body";
         hitMarkerTimer.current=0.2;
       }else if(isHeadshot){
+        if(e.boss)onBossHealth(0,40);
         e.alive=false;
         e.headless=true;
         e.bodyState="falling";
@@ -1133,6 +1134,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         hitMarkerKind.current="body";
         hitMarkerTimer.current=0.18;
         if(e.health<=0){
+          if(e.boss)onBossHealth(0,40);
           e.alive=false;
           e.bodyState="falling";
           e.knocked=0.65;
@@ -1154,6 +1156,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
 
   const kill=(enemy:EnemyState)=>{
     if(!enemy.alive)return;
+    if(enemy.boss)onBossHealth(0,40);
     enemy.alive=false;
     addBloodPool(enemy.x,enemy.z,0.9);
     onKill();
@@ -1371,6 +1374,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         setEnemyVersion(v=>v+1);
         return;
       }
+      if(e.boss)onBossHealth(0,40);
+      if(e.boss)onBossHealth(0,40);
       e.alive=false;
       e.grabTimer=0;
       e.bodyState="macheteFalling";
@@ -1465,7 +1470,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const target=nearest(2.15,1.15,-0.1);
     if(!target)return;
     if(target.kind==="brute"&&target.health>1){target.health-=1;if(target.boss)onBossHealth(target.health,40);target.vx=attackDirection.current.x*4.2;target.vz=attackDirection.current.z*4.2;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,0.55,target.z,14,4.5);setEnemyVersion(v=>v+1);return;}
-    target.alive=false;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
+    if(target.boss)onBossHealth(0,40);target.alive=false;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
     target.vx=attackDirection.current.x*3.6;target.vz=attackDirection.current.z*3.6;target.vy=1.2;
     spawnGore(target.x,0.55,target.z,20,5.0);addBloodPool(target.x,target.z,0.85);onKill();onScore(100);setEnemyVersion(v=>v+1);
   };
@@ -1492,6 +1497,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       setEnemyVersion(v=>v+1);
       return;
     }
+    if(target.boss)onBossHealth(0,40);
     target.alive=false;
     target.headless=true;
     target.bodyState="falling";
@@ -1548,7 +1554,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     lastActions.current={attack:attackHeld,grab:c.grab,jump:c.jump,crouch:c.crouch,pickup:c.pickup,slide:c.slide,sweep:c.sweep,superJump:c.superJump,escorrao:c.escorrao,headKick:c.headKick,superPunch:c.superPunch};
     attackCooldown.current=Math.max(0,attackCooldown.current-dt);grabCooldown.current=Math.max(0,grabCooldown.current-dt);slideCooldown.current=Math.max(0,slideCooldown.current-dt);
     motion.current.slideTime=Math.max(0,(motion.current.slideTime??0)-dt);specialJumpCooldown.current=Math.max(0,specialJumpCooldown.current-dt);escorraoCooldown.current=Math.max(0,escorraoCooldown.current-dt);
-    if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;motion.current.moving=false;motion.current.actionProgress=combo.elapsed/combo.duration;motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed%0.52)/0.52,0,1);const hitTimes=[0.32,0.82,1.32];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.35,1.65,-0.25);if(target){if(target.kind==="brute"&&target.health>1){target.health-=1;if(target.boss)onBossHealth(target.health,40);target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
+    if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;motion.current.moving=false;motion.current.actionProgress=combo.elapsed/combo.duration;motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed%0.52)/0.52,0,1);const hitTimes=[0.32,0.82,1.32];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.35,1.65,-0.25);if(target){if(target.kind==="brute"&&target.health>1){target.health-=1;if(target.boss)onBossHealth(target.health,40);target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{if(target.boss)onBossHealth(0,40);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
     if(objectAction.current){const action=objectAction.current;action.elapsed+=dt;const duration=action.kind==="pickup"?0.88:0.78;motion.current.actionProgress=THREE.MathUtils.clamp(action.elapsed/duration,0,1);motion.current.moving=false;
       if(action.kind==="pickup"&&!action.attached&&action.elapsed>=0.43){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item){item.held=true;heldThrowable.current=item.id;setHeldThrowableKind(item.kind);action.attached=true;setEnemyVersion(v=>v+1);}else{objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
       if(action.kind==="throw"&&!action.released&&action.elapsed>=0.36){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item&&player.current){const dir=attackDirection.current;item.held=false;item.thrown=true;item.age=0;item.x=player.current.position.x+dir.x*0.78-dir.z*0.12;item.y=groundYAt(player.current.position.z)+1.2+motion.current.jumpHeight;item.z=player.current.position.z+dir.z*0.78+dir.x*0.12;item.vx=dir.x*10.5;item.vy=4.2;item.vz=dir.z*10.5;}heldThrowable.current=null;setHeldThrowableKind(null);action.released=true;setEnemyVersion(v=>v+1);}
@@ -1691,7 +1697,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           e.health-=1;if(e.boss)onBossHealth(e.health,40);
           spawnGore(e.x,0.75,e.z,14,4.5);
         }else{
-          e.alive=false;e.bodyState="falling";e.knocked=0.65;
+          if(e.boss)onBossHealth(0,40);if(e.boss)onBossHealth(0,40);e.alive=false;e.bodyState="falling";e.knocked=0.65;
           addBloodPool(e.x,e.z,0.95);spawnGore(e.x,0.55,e.z,18,4.8);
           onKill();onScore(100);
         }
