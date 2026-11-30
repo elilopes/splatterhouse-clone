@@ -576,6 +576,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const brokenHallFurniture=useRef(new Set<"sofa"|"chairA"|"chairB">());
   const [hallPropsVersion,setHallPropsVersion]=useState(0);
   const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
+  const checkHallFurnitureImpact=(x:number,z:number)=>{
+    if(phase!==2)return;
+    const candidates:[ "sofa"|"chairA"|"chairB",number,number,number][]=[["sofa",-10.2,1.8,2.4],["chairA",8.4,4.8,1.65],["chairB",-7.8,-7.1,1.65]];
+    for(const [id,cx,cz,radius] of candidates){if(!brokenHallFurniture.current.has(id)&&Math.hypot(x-cx,z-cz)<radius){brokenHallFurniture.current.add(id);setHallPropsVersion(v=>v+1);}}
+  };
   const keys=useRef(new Set<string>());
 
   // Phase 3 Uncharted TPS states
@@ -1762,6 +1767,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(e.bodyState==="grabThrown"){
         e.grabTimer+=dt;
         e.x+=e.vx*dt;e.y+=e.vy*dt;e.z+=e.vz*dt;
+        checkHallFurnitureImpact(e.x,e.z);
         e.vy-=17.5*dt;
         e.vx*=Math.max(0,1-dt*0.32);
         e.vz*=Math.max(0,1-dt*1.8);
@@ -1954,7 +1960,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
       if(e.bodyState==="gone")return;
       if(e.bodyState==="wallFlying"){
-        e.x+=e.vx*dt; e.y+=e.vy*dt; e.z+=e.vz*dt; e.vy-=9.8*dt;
+        e.x+=e.vx*dt; e.y+=e.vy*dt; e.z+=e.vz*dt; checkHallFurnitureImpact(e.x,e.z); e.vy-=9.8*dt;
         if(group){
           group.position.set(e.x,e.y,e.z);
           group.rotation.x=THREE.MathUtils.damp(group.rotation.x,-0.48,10,dt);
@@ -1984,6 +1990,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.knocked=Math.max(0,e.knocked-dt);
         e.x+=e.vx*dt;
         e.z+=e.vz*dt;
+        checkHallFurnitureImpact(e.x,e.z);
         e.vx*=Math.max(0,1-dt*4.5);
         e.vz*=Math.max(0,1-dt*4.5);
         const progress=1-e.knocked/0.65;
