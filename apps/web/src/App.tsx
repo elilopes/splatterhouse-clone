@@ -13,6 +13,7 @@ export default function App() {
   const [selectedStartStage, setSelectedStartStage] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [currentPhase, setCurrentPhase] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [phase3Cleared, setPhase3Cleared] = useState(false);
+  const [rickDead,setRickDead] = useState(false);
   const [gameRunId, setGameRunId] = useState(0);
   const [message, setMessage] = useState("Modo visitante — progresso salvo neste dispositivo");
   const [graphicsQuality,setGraphicsQuality] = useState<GraphicsQuality>(() => {
@@ -41,6 +42,7 @@ export default function App() {
     setCurrentPhase(stage);
     setPaused(false);
     setPhase3Cleared(false);
+    setRickDead(false);
     setGameRunId(id=>id+1);
     setScreen("playing");
   }
@@ -100,11 +102,12 @@ export default function App() {
               <GameView
                 key={`run-${gameRunId}-${selectedStartStage}`}
                 graphicsQuality={graphicsQuality}
-                paused={paused||phase3Cleared}
+                paused={paused||phase3Cleared||rickDead}
                 initialStage={selectedStartStage}
                 onScore={points=>setProgress(p=>({...p,totalScore:p.totalScore+points}))}
                 onKill={()=>setProgress(p=>({...p,totalKills:p.totalKills+1}))}
                 onPhase3Clear={()=>setPhase3Cleared(true)}
+                onRickDeath={()=>setRickDead(true)}
                 onStageChange={stage=>{
                   setCurrentPhase(stage);
                   const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":"cemiterio";
@@ -117,6 +120,15 @@ export default function App() {
                 <div><small>PONTUAÇÃO</small><strong>{progress.totalScore.toLocaleString("pt-BR")}</strong></div>
               </div>
               {paused&&!phase3Cleared&&<div className="pause-overlay"><h2>JOGO PAUSADO</h2><button onClick={()=>setPaused(false)}>CONTINUAR</button><button className="secondary" onClick={()=>setScreen("title")}>MENU INICIAL</button></div>}
+              {rickDead&&<div className="pause-overlay rick-death-overlay">
+                <span className="eyebrow">FIM DE JOGO</span>
+                <h2>RICK MORREU</h2>
+                <p className="victory-stats">Rick sofreu cinco impactos dos monstros.</p>
+                <div className="victory-actions">
+                  <button onClick={()=>startGame(currentPhase)}>REINICIAR FASE</button>
+                  <button className="secondary" onClick={()=>{setRickDead(false);setScreen("title");}}>MENU INICIAL</button>
+                </div>
+              </div>}
               {phase3Cleared&&<div className="pause-overlay victory-overlay">
                 <span className="eyebrow">CAMPANHA CONCLUÍDA</span>
                 <h2>FIM DO PESADELO</h2>
