@@ -297,7 +297,7 @@ function Exterior() {
   </group>;
 }
 
-function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
+function MansionRoom({player,secretGardenOpen,brokenHallFurniture}:{player:React.RefObject<THREE.Group|null>;secretGardenOpen:boolean;brokenHallFurniture:Set<"sofa"|"chairA"|"chairB">}) {
   const wood="#302019", darkWood="#17100e", stone="#51433a", brass="#80613b";
   const frontWallGroup=useRef<THREE.Group>(null);
   const wallOpacity=useRef(1);
@@ -438,7 +438,7 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
     </group>)}
     {/* Secret-garden cabinet and concealed passage, opened with E/G when nearby. */}
     <group position={[13.0,0,-15.25]}>
-      {!secretGardenOpen.current?<group>
+      {!secretGardenOpen?<group>
         <mesh position={[0,1.65,0]} castShadow><boxGeometry args={[2.3,3.25,0.48]}/><meshStandardMaterial color="#38251c" roughness={0.92}/></mesh>
         <mesh position={[-0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
         <mesh position={[0.52,1.65,0.27]}><boxGeometry args={[0.92,3.05,0.055]}/><meshStandardMaterial color="#60412a" roughness={0.8}/></mesh>
@@ -454,12 +454,12 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
         {Array.from({length:12},(_,i)=><mesh key={"garden-bloom-"+i} position={[-2.7+(i%6)*0.95,0.42,-1.7-Math.floor(i/6)*2.5]}><sphereGeometry args={[0.16,10,8]}/><meshStandardMaterial color={i%2?"#b44963":"#d0b45b"}/></mesh>)}
       </group>}
     </group>
-    {secretGardenOpen.current&&<group position={[13.0,0,-21.3]}>
+    {secretGardenOpen&&<group position={[13.0,0,-21.3]}>
       <mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[5.5,8.5]}/><meshStandardMaterial color="#3a5730"/></mesh>
       {Array.from({length:18},(_,i)=><mesh key={"garden-rock-"+i} position={[-2.3+(i%6)*0.9,0.18,-3.1+Math.floor(i/6)*2.1]} scale={[0.45,0.22,0.36]}><sphereGeometry args={[1,12,10]}/><meshStandardMaterial color="#4b5540"/></mesh>)}
     </group>}
     {/* Old, sagging sofa abandoned beside the carpet. */}
-    {!brokenHallFurniture.current.has("sofa")&&<group position={[-10.2,0,1.8]} rotation={[0,0.18,0]}>
+    {!brokenHallFurniture.has("sofa")&&<group position={[-10.2,0,1.8]} rotation={[0,0.18,0]}>
       <mesh position={[0,0.62,0]} castShadow><boxGeometry args={[3.8,0.55,1.35]}/><meshStandardMaterial color="#49302b" roughness={1}/></mesh>
       <mesh position={[0,1.25,-0.52]} rotation={[-0.08,0,0]} castShadow><boxGeometry args={[3.7,1.25,0.32]}/><meshStandardMaterial color="#382421" roughness={1}/></mesh>
       {[-1.82,1.82].map(x=><mesh key={x} position={[x,0.95,0]}><boxGeometry args={[0.38,0.95,1.45]}/><meshStandardMaterial color="#33201d" roughness={1}/></mesh>)}
@@ -467,16 +467,16 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
       {[-1.45,1.45].map(x=><mesh key={x} position={[x,0.22,0.42]}><boxGeometry args={[0.16,0.42,0.16]}/><meshStandardMaterial color={darkWood}/></mesh>)}
       <mesh position={[0,1.4,-0.33]} rotation={[0,0,-0.16]}><boxGeometry args={[0.85,0.16,0.025]}/><meshStandardMaterial color="#1d1514"/></mesh>
     </group>}
-    {brokenHallFurniture.current.has("sofa")&&Array.from({length:14},(_,i)=><mesh key={"sofa-debris-"+i} position={[-10.2+(i%5)*0.6,0.12+(i%3)*0.14,1.8+Math.floor(i/5)*0.45]} rotation={[0.1,i*0.4,0.2]}><boxGeometry args={[0.55,0.18,0.22]}/><meshStandardMaterial color={i%2?"#49302b":"#382421"}/></mesh>)
+    {brokenHallFurniture.has("sofa")&&Array.from({length:14},(_,i)=><mesh key={"sofa-debris-"+i} position={[-10.2+(i%5)*0.6,0.12+(i%3)*0.14,1.8+Math.floor(i/5)*0.45]} rotation={[0.1,i*0.4,0.2]}><boxGeometry args={[0.55,0.18,0.22]}/><meshStandardMaterial color={i%2?"#49302b":"#382421"}/></mesh>)}
     {/* Two overturned chairs; the second has a visibly missing fourth leg. */}
-    {!brokenHallFurniture.current.has("chairA")&&<group position={[8.4,0.18,4.8]} rotation={[0.18,0.15,1.02]}>
+    {!brokenHallFurniture.has("chairA")&&<group position={[8.4,0.18,4.8]} rotation={[0.18,0.15,1.02]}>
       <mesh position={[0,0,0]}><boxGeometry args={[1.15,0.18,1.05]}/><meshStandardMaterial color="#503526" roughness={0.94}/></mesh>
       <mesh position={[0,0.63,-0.43]}><boxGeometry args={[1.12,1.12,0.16]}/><meshStandardMaterial color="#3b261e" roughness={0.94}/></mesh>
       {[-1,1].map(x=><mesh key={x} position={[x*0.46,-0.58,0.38]} rotation={[0,0,-0.12]}><boxGeometry args={[0.13,1.05,0.13]}/><meshStandardMaterial color="#39251b"/></mesh>)}
       {[-1,1].map(x=><mesh key={"rear-"+x} position={[x*0.46,-0.58,-0.39]}><boxGeometry args={[0.13,1.05,0.13]}/><meshStandardMaterial color="#39251b"/></mesh>)}
     </group>}
-    {brokenHallFurniture.current.has("chairA")&&Array.from({length:8},(_,i)=><mesh key={"chairA-debris-"+i} position={[8.4+(i%4)*0.4,0.1,4.8+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#503526"/></mesh>)}
-    {!brokenHallFurniture.current.has("chairB")&&<group position={[-7.8,0.16,-7.1]} rotation={[0.12,-0.28,-0.92]}>
+    {brokenHallFurniture.has("chairA")&&Array.from({length:8},(_,i)=><mesh key={"chairA-debris-"+i} position={[8.4+(i%4)*0.4,0.1,4.8+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0]}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#503526"/></mesh>)}
+    {!brokenHallFurniture.has("chairB")&&<group position={[-7.8,0.16,-7.1]} rotation={[0.12,-0.28,-0.92]}>
       <mesh position={[0,0,0]}><boxGeometry args={[1.12,0.18,1.02]}/><meshStandardMaterial color="#60402c" roughness={0.95}/></mesh>
       <mesh position={[0,0.62,-0.42]}><boxGeometry args={[1.1,1.1,0.16]}/><meshStandardMaterial color="#493021" roughness={0.95}/></mesh>
       {[-1,1].map(x=><mesh key={x} position={[x*0.44,-0.58,0.38]}><boxGeometry args={[0.13,1.0,0.13]}/><meshStandardMaterial color="#493021"/></mesh>)}
@@ -484,7 +484,7 @@ function MansionRoom({player}:{player:React.RefObject<THREE.Group|null>}) {
       {/* Broken stump and splintered edge where the fourth leg should be. */}
       <mesh position={[0.44,-0.28,-0.38]} rotation={[0,0,0.34]}><boxGeometry args={[0.14,0.42,0.14]}/><meshStandardMaterial color="#765037"/></mesh>
     </group>}
-    {brokenHallFurniture.current.has("chairB")&&Array.from({length:8},(_,i)=><mesh key={"chairB-debris-"+i} position={[-7.8+(i%4)*0.4,0.1,-7.1+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0]}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#60402c"/></mesh>)}
+    {brokenHallFurniture.has("chairB")&&Array.from({length:8},(_,i)=><mesh key={"chairB-debris-"+i} position={[-7.8+(i%4)*0.4,0.1,-7.1+Math.floor(i/4)*0.45]} rotation={[0,i*0.4,0]}><boxGeometry args={[0.36,0.16,0.14]}/><meshStandardMaterial color="#60402c"/></mesh>)}
     {/* Dusty side tables, toppled debris and dim wall lamps add scale to the hall. */}
     {[-13.6,13.6].map(x=><group key={"side-lamp-"+x} position={[x,4.8,-8]}>
       <mesh><boxGeometry args={[0.32,2.4,0.32]}/><meshStandardMaterial color="#211613"/></mesh>
@@ -2355,7 +2355,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         <pointLight key={`corridor-light-${lz}`} position={[0,3.55,lz]} intensity={14} distance={18} decay={1.65} color="#ffb37e"/>
       ))}
     </>}
-    {phase===1?<Exterior/>:phase===2?<MansionRoom player={player}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:<HauntedCemetery destroyedGraves={destroyedGraves.current}/>}
+    {phase===1?<Exterior/>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:<HauntedCemetery destroyedGraves={destroyedGraves.current}/>}
     {phase===4&&!basementKeyCollected.current&&<group position={[4,0.7,11]}><mesh rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.28,0.055,8,18]}/><meshStandardMaterial color="#d9b44e" metalness={0.72} roughness={0.25} emissive="#6d4a12" emissiveIntensity={0.55}/></mesh><mesh position={[0,-0.22,0]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[0.035,0.035,0.55,8]}/><meshStandardMaterial color="#c8a044" metalness={0.72}/></mesh><pointLight intensity={0.8} distance={3} color="#e4b84d"/></group>}
     {phase===1&&<group position={[-24,0,0]}><mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[0.48,0.56,32]}/><meshBasicMaterial color="#7d342d"/></mesh></group>}
     <group ref={player}>{useHDCharacter
