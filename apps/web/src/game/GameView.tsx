@@ -571,6 +571,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const upperDeckAccess=useRef(false);
   const basementKeyCollected=useRef(false);
   const destroyedGraves=useRef(new Set<number>());
+  const phase6FurthestX=useRef(-30);
   const attackCooldown=useRef(0),grabCooldown=useRef(0),slideCooldown=useRef(0),jumpVelocity=useRef(0),grounded=useRef(true);const specialJumpActive=useRef(false),specialJumpVel=useRef({x:0,z:0}),specialJumpCooldown=useRef(0),escorraoCooldown=useRef(0),escorraoVel=useRef({x:0,z:0}),escorraoHitIds=useRef(new Set<number>()),jumpKickHitIds=useRef(new Set<number>());
   const [,setEnemyVersion]=useState(0);
   const secretGardenOpen=useRef(false);
@@ -722,7 +723,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);setEnemyVersion(v=>v+1);
   };
   const enterPhase6=()=>{
-    if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();
+    if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();phase6FurthestX.current=-30;
     player.current.position.set(-30,0,0);player.current.rotation.set(0,0,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];
@@ -1416,12 +1417,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       player.current.traverse(obj=>{
         if((obj as THREE.Mesh).isMesh)hasMesh=true;
       });
-      if(hasMesh){
-        rickReadyFrames.current+=1;
-        if(rickReadyFrames.current>=3){
-          rickVisibleSent.current=true;
-          onRickVisible();
-        }
+      rickReadyFrames.current+=1;
+      if(rickReadyFrames.current>=3){
+        rickVisibleSent.current=true;
+        onRickVisible();
       }
     }
     if(paused||!player.current)return;
@@ -1503,8 +1502,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const depthSpeed=phase===2?4.25:2.1;
         const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0);
         if(phase===1||phase===5||phase===6){
-          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,-32.0,65.0);
-          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,-1.35,1.35);
+          const depthLimit=phase===5?5.45:phase===6?5.35:1.35;
+          const minProgressX=phase===6?phase6FurthestX.current:-32.0;
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,65.0);
+          if(phase===6)phase6FurthestX.current=Math.max(phase6FurthestX.current,player.current.position.x);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,-depthLimit,depthLimit);
         }else{
           const px=player.current.position.x,pz=player.current.position.z,py=player.current.position.y;
           const nextX=THREE.MathUtils.clamp(px+stepX,-15.1,15.1);
@@ -2258,8 +2260,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       player.current.position.y=0;player.current.visible=true;
       if(player.current.position.z<=-18.3&&Math.abs(player.current.position.x)<2.4&&basementKeyCollected.current&&!enemies.current.some(e=>e.boss&&e.alive))enterPhase5();
     }else{
-      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-32.0,65.0);
-      player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-1.35,1.35);
+      const depthLimit=phase===5?5.45:phase===6?5.35:1.35;
+      const minProgressX=phase===6?phase6FurthestX.current:-32.0;
+      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,65.0);
+      if(phase===6)phase6FurthestX.current=Math.max(phase6FurthestX.current,player.current.position.x);
+      player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-depthLimit,depthLimit);
       player.current.position.y=0;player.current.visible=true;
       if(phase===5&&player.current.position.x>=63.5)enterPhase6();
       if(phase===6&&player.current.position.x>=63.5&&!enemies.current.some(e=>e.boss&&e.alive)&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
@@ -2319,7 +2324,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         onTpsHudUpdate(nextHud);
       }
     }else if(phase===1||phase===5||phase===6){
-      camera.position.x=THREE.MathUtils.damp(camera.position.x,targetX,3.8,dt);
+      const cameraTargetX=phase===6?Math.max(camera.position.x,targetX):targetX;
+      camera.position.x=THREE.MathUtils.damp(camera.position.x,cameraTargetX,3.8,dt);
       camera.position.z=18;
       camera.position.y=4.6;
       camera.lookAt(camera.position.x,3.2,0);
