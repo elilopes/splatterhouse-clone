@@ -141,8 +141,8 @@ function CemeteryDeadTree({position,variant=0,scale=1}:{position:[number,number,
 
 function CemeteryHangingMonster({position,kind}:{position:[number,number,number];kind:"crawler"|"brute"|"spitter"}) {
   return <group position={position}>
-    <mesh position={[0,1.35,0]} castShadow><cylinderGeometry args={[0.035,0.045,2.7,7]}/><meshStandardMaterial color="#30231e" roughness={1}/></mesh>
-    <mesh position={[0,0.08,0]} rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.16,0.035,7,12]}/><meshStandardMaterial color="#443128" roughness={1}/></mesh>
+    <mesh position={[0,0.65,0]} castShadow><cylinderGeometry args={[0.035,0.045,1.3,7]}/><meshStandardMaterial color="#30231e" roughness={1}/></mesh>
+    <mesh position={[0,0.06,0]} rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.16,0.035,7,12]}/><meshStandardMaterial color="#443128" roughness={1}/></mesh>
     <group position={[0,-0.12,0]} rotation={[0,0,Math.PI]} scale={[0.72,0.72,0.72]}>
       <MonsterProceduralCharacter kind={kind} moving={false} attackPulse={0}/>
     </group>
@@ -178,7 +178,7 @@ export function HauntedCemetery({destroyedGraves,fallenMonsters}:{destroyedGrave
       const scale=0.78+(i%4)*0.12;
       const height=(5.3+(variant%4)*0.58)*scale;
       const kind=i%3===0?"brute":i%2===0?"spitter":"crawler";
-      return <CemeteryHangingMonster key={`hanging-${i}`} position={[x,height*0.76-1.65,z]} kind={kind}/>;
+      return <CemeteryHangingMonster key={`hanging-${i}`} position={[x,height*0.76-1.3,z]} kind={kind}/>;
     })}
     <group position={[54,0,-0.7]}>
       <mesh position={[0,1.7,0]}><boxGeometry args={[7,3.4,2.8]}/><meshStandardMaterial color="#39333a" roughness={1}/></mesh>
