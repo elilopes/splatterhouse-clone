@@ -19,7 +19,7 @@ export default function App() {
   const [graphicsQuality,setGraphicsQuality] = useState<GraphicsQuality>(() => {
     try {
       const saved=localStorage.getItem("splatterhouse-graphics-quality");
-      return saved==="standard"||saved==="high"||saved==="auto"?saved:"auto";
+      return saved==="standard"||saved==="high"||saved==="ultra"||saved==="auto"?saved:"auto";
     } catch { return "auto"; }
   });
 
@@ -64,8 +64,9 @@ export default function App() {
                 <option value="auto">Automática — melhor compatível</option>
                 <option value="standard">Padrão — Rick convencional / WebGL</option>
                 <option value="high">Alta — Rick HD / WebGPU</option>
+                <option value="ultra">Ultra — Rick 3D (GLB)</option>
               </select>
-              <small>Alta usa o modo padrão automaticamente se WebGPU não estiver disponível.</small>
+              <small>Alta usa o modo padrão automaticamente se WebGPU não estiver disponível. Ultra usa o modelo 3D Rick (GLB) preservando fases e controles.</small>
             </div>
             <section className="direct-stage-menu" aria-label="Iniciar uma fase diretamente">
               <div className="direct-stage-heading">
