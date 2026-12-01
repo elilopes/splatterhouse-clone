@@ -612,6 +612,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const orthoCamRef=useRef<THREE.OrthographicCamera|null>(null);
   const perspCamRef=useMemo(()=>new THREE.PerspectiveCamera(56,16/9,0.1,140),[]);
   const player=useRef<THREE.Group>(null);
+  const rickBodyRef=useRef<THREE.Group>(null);
+  const rickShieldRef=useRef<THREE.Group>(null);
+  const rickShieldMatRef=useRef<THREE.MeshBasicMaterial>(null);
+  const rickShieldRingRef=useRef<THREE.Mesh>(null);
+  const rickShieldRingMatRef=useRef<THREE.MeshBasicMaterial>(null);
   const hdZoomCurrent=useRef(1);
   const enemyGroups=useRef<Record<number, THREE.Group|null>>({});
   const throwableGroups=useRef<Record<number,THREE.Group|null>>({});
@@ -718,6 +723,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     pendingShotgun.current=null;
     pipeCombo.current=null;
     spitHitCooldown.current=0;
+    rickHitCooldown.current=0;
     jumpVelocity.current=0;
     grounded.current=true;
     specialJumpActive.current=false;
@@ -773,6 +779,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     pendingShotgun.current=null;
     pipeCombo.current=null;
     spitHitCooldown.current=0;
+    rickHitCooldown.current=0;
     jumpVelocity.current=0;
     grounded.current=true;
     specialJumpActive.current=false;
@@ -822,18 +829,20 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
   const enterPhase7=()=>{
     if(!player.current)return;onStageLoading();setPhase(7);onStageChange(7);phase3ClearedSent.current=false;
-    player.current.position.set(-7,groundYAt(0,7),0);player.current.rotation.set(0,0,0);player.current.visible=true;
+    spitHitCooldown.current=0;rickHitCooldown.current=0;
+    player.current.position.set(-11.5,groundYAt(0,7),0);player.current.rotation.set(0,0,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;setEquipped(null);motion.current.weapon=null;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];spitProjectiles.current=[];spitSplashes.current=[];
-    placeThrowableProps([{kind:"stone",x:-9,z:-3.7},{kind:"bone",x:-5,z:3.8},{kind:"stone",x:8,z:3.7},{kind:"crate",x:10,z:-3.7}],7);
-    const boss=makeEnemy(nextEnemyId.current++,6.0,0,"brute",0,true);boss.boss=true;boss.health=100;boss.y=groundYAt(boss.z,7);boss.spitCooldown=2.2;boss.spinTimer=0;boss.spinCooldown=3.8;enemies.current.push(boss);
-    camera.position.set(0,8.4,9.4);camera.lookAt(0,1.7,0);
-    if(orthoCamRef.current){orthoCamRef.current.position.set(0,8.4,9.4);orthoCamRef.current.lookAt(0,1.7,0);}
+    placeThrowableProps([{kind:"stone",x:-16,z:-5.8},{kind:"bone",x:-9,z:6.2},{kind:"stone",x:0,z:-6.4},{kind:"stone",x:11,z:6.0},{kind:"crate",x:17,z:-5.6}],7);
+    const boss=makeEnemy(nextEnemyId.current++,10.5,0,"brute",0,true);boss.boss=true;boss.health=100;boss.y=groundYAt(boss.z,7);boss.spitCooldown=2.2;boss.spinTimer=0;boss.spinCooldown=3.8;enemies.current.push(boss);
+    camera.position.set(0,9.4,11.8);camera.lookAt(0,1.6,0);
+    if(orthoCamRef.current){orthoCamRef.current.position.set(0,9.4,11.8);orthoCamRef.current.lookAt(0,1.6,0);}
     onBossHealth(100,100);setEnemyVersion(v=>v+1);
   };
 
   const enterPhase6=()=>{
     if(!player.current)return;onStageLoading();setPhase(6);onStageChange(6);phase3ClearedSent.current=false;destroyedGraves.current.clear();setFallenTreeMonsters(new Set());
+    spitHitCooldown.current=0;rickHitCooldown.current=0;
     player.current.position.set(-30,groundYAt(0,6),0);player.current.rotation.set(0,0,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];
@@ -1552,7 +1561,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         onRickVisible();
       }
     }
-    if(paused||!player.current)return;
+    if(paused||!player.current){
+      if(rickBodyRef.current)rickBodyRef.current.visible=true;
+      return;
+    }
     motion.current.weapon=equipped;
     const c=controls.current;const prior=lastActions.current;
     const attackHeld=c.attack||keys.current.has("j");
@@ -1574,7 +1586,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     if(motion.current.attackTime<=0&&(motion.current.specialMove==="sweep"||motion.current.specialMove==="headKick"||motion.current.specialMove==="jumpKick"))motion.current.specialMove=null;
     spitHitCooldown.current=Math.max(0,spitHitCooldown.current-dt);
     rickHitCooldown.current=Math.max(0,rickHitCooldown.current-dt);
-    const damageRick=()=>{if(rickHitCooldown.current>0)return;rickHitCooldown.current=1.05;onRickHit();};
+    const damageRick=()=>{if(rickHitCooldown.current>0)return;rickHitCooldown.current=2.0;spitHitCooldown.current=Math.max(spitHitCooldown.current,2.0);onRickHit();};
     if(phase===3){
       if(tpsAimRef.current.reload&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){
         tpsReloadTimer.current=1.05;
@@ -1633,10 +1645,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const depthSpeed=phase===6||phase===7?4.4:phase===2?4.25:2.1;
         const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0);
         if(phase===1||phase===5||phase===6||phase===7){
-          const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
+          const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?8.2:1.35;
           const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
-          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-12.8:-32.0;
-          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,phase===7?12.8:65.0);
+          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:-32.0;
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,phase===7?21.5:65.0);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,-depthLimit,depthLimit);
         }else{
           const px=player.current.position.x,pz=player.current.position.z,py=player.current.position.y;
@@ -2279,7 +2291,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||(phase===3&&e.kind==="spitter"&&Math.abs(e.x)<2.9)||(phase===7&&e.boss&&e.spinTimer<=0))&&e.activated&&e.spitCooldown<=0){
         const dx=px-e.x,dz=pz-e.z,distance=Math.hypot(dx,dz);
         const minDist=phase===7?2.4:3.2;
-        const maxDist=phase===7?22:14.5;
+        const maxDist=phase===7?36:14.5;
         if(distance>minDist&&distance<maxDist){
           const flight=0.82;
           const dirX=dx/Math.max(0.001,distance);
@@ -2306,23 +2318,23 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }
         e.z=THREE.MathUtils.clamp(e.z,-38.0,28.5);
       }else if(phase===1||phase===5||phase===6||phase===7){
-        const enemyDepthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
-        e.x=THREE.MathUtils.clamp(e.x,phase===7?-12.8:-32.0,phase===7?12.8:65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
+        const enemyDepthLimit=phase===5?5.45:phase===6?5.35:phase===7?8.2:1.35;
+        e.x=THREE.MathUtils.clamp(e.x,phase===7?-21.5:-32.0,phase===7?21.5:65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
       }else{
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
       }
       group.position.x=e.x;group.position.z=e.z;
       const contactDistance=player.current?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
       const contactReach=phase===7&&e.boss?(e.spinTimer>0?2.15:1.38):1.12;
-      if(e.alive&&e.activated&&e.bodyState==="alive"&&contactDistance<contactReach){
+      if(rickHitCooldown.current<=0&&e.alive&&e.activated&&e.bodyState==="alive"&&contactDistance<contactReach){
         damageRick();
         if(player.current){
           const pushX=player.current.position.x-e.x,pushZ=player.current.position.z-e.z;
           const pushLength=Math.max(0.001,Math.hypot(pushX,pushZ));
-          const minX=phase===3?-2.76:phase===1||phase===5||phase===6?-32.0:phase===7?-12.8:phase===2?-15.1:-15.5;
-          const maxX=phase===3?2.76:phase===1||phase===5||phase===6?65.0:phase===7?12.8:phase===2?15.1:15.5;
-          const minZ=phase===1?-1.35:phase===3?-38.2:phase===2||phase===4?-19.5:-5.35;
-          const maxZ=phase===1?1.35:phase===3?29.1:phase===2||phase===4?25.5:5.35;
+          const minX=phase===3?-2.76:phase===1||phase===5||phase===6?-32.0:phase===7?-21.5:phase===2?-15.1:-15.5;
+          const maxX=phase===3?2.76:phase===1||phase===5||phase===6?65.0:phase===7?21.5:phase===2?15.1:15.5;
+          const minZ=phase===1?-1.35:phase===3?-38.2:phase===2||phase===4?-19.5:phase===7?-8.2:-5.35;
+          const maxZ=phase===1?1.35:phase===3?29.1:phase===2||phase===4?25.5:phase===7?8.2:5.35;
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+pushX/pushLength*0.48,minX,maxX);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,minZ,maxZ);
         }
@@ -2384,7 +2396,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       projectile.vy-=9.8*dt;
       const projFloor=groundYAt(projectile.z)+0.08;
       const playerFloor=player.current?groundYAt(player.current.position.z):0;
-      if(spitHitCooldown.current<=0&&player.current&&projectile.y<playerFloor+(motion.current.crouch?0.72:1.35)+motion.current.jumpHeight&&projectile.y>=playerFloor+motion.current.jumpHeight&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.68){
+      if(spitHitCooldown.current<=0&&rickHitCooldown.current<=0&&player.current&&projectile.y<playerFloor+(motion.current.crouch?0.72:1.35)+motion.current.jumpHeight&&projectile.y>=playerFloor+motion.current.jumpHeight&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.68){
         const hitX=player.current.position.x-projectile.x;
         const hitZ=player.current.position.z-projectile.z;
         const hitLength=Math.max(0.001,Math.hypot(hitX,hitZ));
@@ -2392,13 +2404,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.6,-2.76,2.76);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.6,-38.2,29.1);
         }else if(phase===7){
-          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.85,-12.8,12.8);
-          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.85,-5.15,5.15);
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.85,-21.5,21.5);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.85,-8.2,8.2);
         }else{
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.9,-25.5,63.8);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.9,-1.35,1.35);
         }
-        spitHitCooldown.current=1.15;
+        spitHitCooldown.current=2.0;
         damageRick();
         projectile.y=projFloor;
       }
@@ -2502,14 +2514,30 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       player.current.position.y=0;player.current.visible=true;
       if(player.current.position.z<=-18.3&&Math.abs(player.current.position.x)<2.4&&basementKeyCollected.current&&!enemies.current.some(e=>e.boss&&e.alive))enterPhase5();
     }else{
-      const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?5.15:1.35;
+      const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?8.2:1.35;
       const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
-      const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-12.8:-32.0;
-      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,phase===7?12.8:65.0);
+      const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:-32.0;
+      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,phase===7?21.5:65.0);
       player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-depthLimit,depthLimit);
       player.current.position.y=phase===6||phase===7?groundYAt(player.current.position.z):0;player.current.visible=true;
       if(phase===5&&player.current.position.x>=63.5)enterPhase6();
       if((phase===6&&player.current.position.x>=63.5||phase===7&&!enemies.current.some(e=>e.boss&&e.alive))&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
+    }
+
+    const shielded=rickHitCooldown.current>0;
+    if(rickBodyRef.current){
+      rickBodyRef.current.visible=!shielded||Math.floor(rickHitCooldown.current*14)%2===0;
+    }
+    if(rickShieldRef.current){
+      rickShieldRef.current.visible=shielded;
+      if(shielded){
+        const fadeOut=THREE.MathUtils.clamp(rickHitCooldown.current/0.35,0,1);
+        const pulse=1+Math.sin(rickHitCooldown.current*18)*0.045;
+        rickShieldRef.current.scale.setScalar(pulse);
+        if(rickShieldMatRef.current)rickShieldMatRef.current.opacity=0.22*fadeOut;
+        if(rickShieldRingMatRef.current)rickShieldRingMatRef.current.opacity=0.72*fadeOut;
+        if(rickShieldRingRef.current)rickShieldRingRef.current.rotation.z+=dt*4.5;
+      }
     }
 
     const targetX=player.current.position.x;
@@ -2566,11 +2594,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         onTpsHudUpdate(nextHud);
       }
     }else if(phase===1||phase===5||phase===6||phase===7){
-      const cameraTargetX=phase===6?Math.max(camera.position.x,targetX):phase===7?0:targetX;
+      const aspect=size.width>0?size.width/Math.max(1,size.height):16/9;
+      const phase7MaxCamX=Math.max(0,22.8-8.6*aspect);
+      const cameraTargetX=phase===6?Math.max(camera.position.x,targetX):phase===7?THREE.MathUtils.clamp(targetX,-phase7MaxCamX,phase7MaxCamX):targetX;
       camera.position.x=THREE.MathUtils.damp(camera.position.x,cameraTargetX,phase===7?6:3.8,dt);
-      camera.position.z=phase===7?9.4:18;
-      camera.position.y=phase===7?8.4:4.6;
-      camera.lookAt(camera.position.x,phase===7?1.7:3.2,0);
+      camera.position.z=phase===7?11.8:18;
+      camera.position.y=phase===7?9.4:4.6;
+      camera.lookAt(camera.position.x,phase===7?1.6:3.2,phase===7?THREE.MathUtils.clamp(targetZ*0.2,-1.4,1.4):0);
     }else if(hdPhase2ZoomActive){
       const zoomLevel=THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4);
       const focus=THREE.MathUtils.clamp((zoomLevel-1)/1.4,0,1);
@@ -2586,7 +2616,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       camera.up.set(0,1,0);
       camera.lookAt(targetX,1.7+playerHeight,targetZ-2.6);
     }
-    if(phase!==3&&size.width>0){const aspect=size.width/Math.max(1,size.height);const baseHalfH=(phase===1||phase===5||phase===6)?5.4:7.4;const halfH=hdPhase2ZoomActive?baseHalfH/THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4):baseHalfH;const ortho=camera as THREE.OrthographicCamera;ortho.zoom=1;ortho.left=-halfH*aspect;ortho.right=halfH*aspect;ortho.top=halfH;ortho.bottom=-halfH;ortho.updateProjectionMatrix();}
+    if(phase!==3&&size.width>0){const aspect=size.width/Math.max(1,size.height);const baseHalfH=(phase===1||phase===5||phase===6)?5.4:phase===7?8.6:7.4;const halfH=hdPhase2ZoomActive?baseHalfH/THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4):baseHalfH;const ortho=camera as THREE.OrthographicCamera;ortho.zoom=1;ortho.left=-halfH*aspect;ortho.right=halfH*aspect;ortho.top=halfH;ortho.bottom=-halfH;ortho.updateProjectionMatrix();}
   });
 
   return <group>
@@ -2603,9 +2633,21 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     {phase===1?<Exterior/>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:phase===6?<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>:<CaveBossArena/>}
     {phase===4&&!basementKeyCollected.current&&<group position={[4,0.7,11]}><mesh rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.28,0.055,8,18]}/><meshStandardMaterial color="#d9b44e" metalness={0.72} roughness={0.25} emissive="#6d4a12" emissiveIntensity={0.55}/></mesh><mesh position={[0,-0.22,0]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[0.035,0.035,0.55,8]}/><meshStandardMaterial color="#c8a044" metalness={0.72}/></mesh><pointLight intensity={0.8} distance={3} color="#e4b84d"/></group>}
     {phase===1&&<group position={[-24,0,0]}><mesh position={[0,0.02,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[0.48,0.56,32]}/><meshBasicMaterial color="#7d342d"/></mesh></group>}
-    <group ref={player}>{useHDCharacter
-      ? <RickTaylorCharacter3DHDPlayer motion={motion.current} equippedWeapon={equipped}/>
-      : <RickTaylorCharacter motion={motion.current} equippedWeapon={equipped}/>}</group>
+    <group ref={player}>
+      <group ref={rickBodyRef}>{useHDCharacter
+        ? <RickTaylorCharacter3DHDPlayer motion={motion.current} equippedWeapon={equipped}/>
+        : <RickTaylorCharacter motion={motion.current} equippedWeapon={equipped}/>}</group>
+      <group ref={rickShieldRef} position={[0,1.08,0]} visible={false}>
+        <mesh>
+          <sphereGeometry args={[0.96,24,18]}/>
+          <meshBasicMaterial ref={rickShieldMatRef} color="#4ce6ff" transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide}/>
+        </mesh>
+        <mesh ref={rickShieldRingRef} rotation={[Math.PI/2,0,0]}>
+          <torusGeometry args={[0.98,0.032,8,32]}/>
+          <meshBasicMaterial ref={rickShieldRingMatRef} color="#a4f5ff" transparent opacity={0.72} depthWrite={false}/>
+        </mesh>
+      </group>
+    </group>
 
     {bloodPools.current.map(pool=>(
       <mesh key={`pool-${pool.id}`} position={[pool.x,phase===6||phase===7?groundYAt(pool.z)+0.006:0.022,pool.z]} rotation={[phase===6||phase===7?-Math.PI/2+CEMETERY_SLOPE_RAD:-Math.PI/2,0,0]}>
