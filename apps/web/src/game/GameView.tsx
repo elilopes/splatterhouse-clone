@@ -9,8 +9,22 @@ import { CORRIDOR_COVERS, CORRIDOR_DOORS, MansionCorridor3 } from "./MansionCorr
 import { CEMETERY_HANGING_TREES, CaveBossArena, CaveSkullBoss, HauntedCemetery, MansionBasement, UndergroundDungeon, getCemeteryTreeAttachPoint } from "./AdditionalStages";
 import { WebGPURenderer } from "three/webgpu";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
+import MonsterCharacterUltra from "./characters/MonsterCharacterUltra";
 
 export type GraphicsQuality = "auto" | "standard" | "high" | "ultra";
+
+function isMobileMode(): boolean {
+  if (typeof window === "undefined") return false;
+  const mobileViewport = window.matchMedia?.("(max-width: 850px)").matches ?? window.innerWidth <= 850;
+  const coarsePointer = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  const mobileUa = typeof navigator !== "undefined" && /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const touchTabletOrPhone = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerWidth <= 1180;
+  return mobileViewport || coarsePointer || mobileUa || touchTabletOrPhone;
+}
+
+function getUltraMonsterSpawnDelay(): number {
+  return isMobileMode() ? 10.0 : 5.0;
+}
 
 type Props = {
   onScore:(points:number)=>void;
@@ -56,25 +70,6 @@ const makeEnemy = (id:number, x:number, z:number, kind:EnemyKind, animation:numb
   vx:0, vy:0, vz:0, fall:0, animation, activated, bodyState:"alive", stickRot:0, targetZ:-1.72, headless:false, severedArm:false, grabTimer:0, spitCooldown:1.1+Math.random()*1.4, spinTimer:0, spinCooldown:3.5, boss:false
 });
 
-const initialEnemies: EnemyState[] = [
-  // Muro gosmento (-26 .. -1.5)
-  makeEnemy(1, -19.5, -0.65, "crawler", 0, true),
-  makeEnemy(2, -16.0, 0.7, "crawler", 1, true),
-  makeEnemy(3, -11.0, -0.7, "spitter", 2),
-  makeEnemy(4, -6.5, 0.75, "crawler", 3),
-  makeEnemy(5, -2.5, -0.6, "brute", 4),
-  // Floresta (-1.5 .. 52.5)
-  makeEnemy(6, 3.5, 0.65, "crawler", 5),
-  makeEnemy(7, 9.5, -0.75, "spitter", 6),
-  makeEnemy(8, 15.5, 0.65, "brute", 7),
-  makeEnemy(9, 22.0, -0.6, "crawler", 8),
-  makeEnemy(10, 28.5, 0.7, "spitter", 9),
-  makeEnemy(11, 35.0, -0.5, "brute", 10),
-  makeEnemy(12, 41.5, 0.65, "crawler", 11),
-  makeEnemy(13, 47.5, -0.6, "spitter", 12),
-  // Entrada da mansão (52.5 .. 63)
-  makeEnemy(14, 56.0, 0.55, "brute", 13),
-];
 
 const initialPickups: PickupState[] = [
   {id:"pipe",x:-15.5,z:0.15,collected:false},
@@ -82,12 +77,14 @@ const initialPickups: PickupState[] = [
   {id:"shotgun",x:37.5,z:0.1,collected:false},
 ];
 
+type WorldActionKey = "attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"superJump"|"escorrao"|"headKick"|"superPunch";
 type WorldControls = {
-  horizontal:number; depth:number; attack:boolean; grab:boolean; jump:boolean; crouch:boolean; pickup:boolean; slide:boolean; sweep:boolean; superJump:boolean; escorrao:boolean; headKick:boolean; superPunch:boolean;
+  horizontal:number; depth:number; attack:boolean; grab:boolean; jump:boolean; crouch:boolean; pickup:boolean; slide:boolean; superJump:boolean; escorrao:boolean; headKick:boolean; superPunch:boolean;
 };
 type TpsAimInput = { yawDelta:number; pitchDelta:number; ads:boolean; reload:boolean };
 type WorldProps = Omit<Props, "graphicsQuality" | "onRickDeath"> & {
   controls:React.MutableRefObject<WorldControls>;
+  queuedActions:React.MutableRefObject<Partial<Record<WorldActionKey,boolean>>>;
   characterMode:"standard"|"high"|"ultra";
   zoomTargetRef:React.MutableRefObject<number>;
   tpsAimRef:React.MutableRefObject<TpsAimInput>;
@@ -608,7 +605,7 @@ function WeaponModel({ id }: {id:WeaponId}) {
   </group>;
 }
 
-function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,characterMode,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit,onBossHealth}:WorldProps) {
+function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,queuedActions,characterMode,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit,onBossHealth}:WorldProps) {
   const { camera, set, size } = useThree();
   const orthoCamRef=useRef<THREE.OrthographicCamera|null>(null);
   const perspCamRef=useMemo(()=>new THREE.PerspectiveCamera(56,16/9,0.1,140),[]);
@@ -645,7 +642,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const rickVisibleSent=useRef(false);
   const rickReadyFrames=useRef(0);
   const ultraReadyRef=useRef(characterMode!=="ultra");
-  const ultraSpawnDelayRef=useRef(characterMode==="ultra"?5.0:0);
+  const ultraSpawnDelayRef=useRef(characterMode==="ultra"?getUltraMonsterSpawnDelay():0);
   const [ultraMonstersReady,setUltraMonstersReady]=useState(characterMode!=="ultra");
   useEffect(()=>{
     if(characterMode!=="ultra"){
@@ -653,20 +650,20 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       ultraSpawnDelayRef.current=0;
       setUltraMonstersReady(true);
     }else{
-      ultraSpawnDelayRef.current=5.0;
+      ultraSpawnDelayRef.current=getUltraMonsterSpawnDelay();
       setUltraMonstersReady(false);
     }
   },[characterMode]);
   const resetUltraMonsterDelay=()=>{
     if(characterMode==="ultra"){
-      ultraSpawnDelayRef.current=5.0;
+      ultraSpawnDelayRef.current=getUltraMonsterSpawnDelay();
       setUltraMonstersReady(false);
     }else{
       ultraSpawnDelayRef.current=0;
       setUltraMonstersReady(true);
     }
   };
-  const enemies=useRef<EnemyState[]>(initialStage===1?initialEnemies.map(e=>({...e})):[]);
+  const enemies=useRef<EnemyState[]>([]);
   const pickups=useRef<PickupState[]>(initialPickups.map(p=>({...p})));
   const throwableItems=useRef<ThrowableItem[]>([]);
   const droppedEnemyParts=useRef(new Set<number>());
@@ -695,7 +692,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const [hallPropsVersion,setHallPropsVersion]=useState(0);
   const setShowSecretCabinetHint=onSecretCabinetHintChange;
   const secretCabinetHintVisible=useRef(false);
-  const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
+  const lastActions=useRef({attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
   const checkHallFurnitureImpact=(x:number,z:number)=>{
     if(phase!==2)return;
     const candidates:[ "sofa"|"chairA"|"chairB",number,number,number][]=[["sofa",-10.2,1.8,2.4],["chairA",8.4,4.8,1.65],["chairB",-7.8,-7.1,1.65]];
@@ -787,7 +784,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     onStageLoading();
     setPhase(3);onStageChange(3);
     phase3ClearedSent.current=false;
-    phase3SpawnDelay.current=characterMode==="ultra"?5.0:2.2;
+    phase3SpawnDelay.current=characterMode==="ultra"?getUltraMonsterSpawnDelay():2.2;
     phase3InitialWaveSpawned.current=false;
     player.current.position.set(0,0,26.0);
     player.current.rotation.set(0,0,0);
@@ -1261,12 +1258,21 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     return bestTarget;
   };
 
-  const doPickup=()=>{
+  const doPickup=(pickupOnly=false)=>{
     if(!player.current||objectAction.current||motion.current.attackTime>0||motion.current.grabTime>0||motion.current.jumpHeight>0.12||(motion.current.slideTime??0)>0||motion.current.specialMove!==null)return;
-    if(heldThrowable.current!==null){const item=throwableItems.current.find(v=>v.id===heldThrowable.current);if(!item)return;objectAction.current={kind:"throw",elapsed:0,itemId:item.id,attached:true,released:false};motion.current.specialMove="throw";motion.current.actionProgress=0;motion.current.moving=false;return;}
-    const nearby=throwableItems.current.filter(v=>!v.held&&!v.thrown).sort((a,b)=>Math.hypot(a.x-player.current!.position.x,a.z-player.current!.position.z)-Math.hypot(b.x-player.current!.position.x,b.z-player.current!.position.z))[0];
-    if(nearby&&Math.hypot(nearby.x-player.current.position.x,nearby.z-player.current.position.z)<2.35){objectAction.current={kind:"pickup",elapsed:0,itemId:nearby.id,attached:false,released:false};motion.current.specialMove="pickup";motion.current.actionProgress=0;motion.current.moving=false;return;}
-    if(phase===1){const next=pickups.current.find(p=>!p.collected);if(!next)return;if(Math.hypot(next.x-player.current.position.x,next.z-player.current.position.z)>2.65)return;next.collected=true;motion.current.weapon=next.id;setEquipped(next.id);setEnemyVersion(v=>v+1);}
+    if(heldThrowable.current!==null){
+      if(pickupOnly)return;
+      const item=throwableItems.current.find(v=>v.id===heldThrowable.current);if(!item)return;objectAction.current={kind:"throw",elapsed:0,itemId:item.id,attached:true,released:false};motion.current.specialMove="throw";motion.current.actionProgress=0;motion.current.moving=false;return;
+    }
+    const px=player.current.position.x,pz=player.current.position.z;
+    const nearby=throwableItems.current.filter(v=>!v.held&&!v.thrown).sort((a,b)=>Math.hypot(a.x-px,a.z-pz)-Math.hypot(b.x-px,b.z-pz))[0];
+    const throwableDist=nearby?Math.hypot(nearby.x-px,nearby.z-pz):Infinity;
+    const nextWeapon=phase===1?pickups.current.filter(p=>!p.collected).sort((a,b)=>Math.hypot(a.x-px,a.z-pz)-Math.hypot(b.x-px,b.z-pz))[0]:undefined;
+    const weaponDist=nextWeapon?Math.hypot(nextWeapon.x-px,nextWeapon.z-pz):Infinity;
+    if(nextWeapon&&weaponDist<2.65&&weaponDist<=throwableDist){
+      nextWeapon.collected=true;motion.current.weapon=nextWeapon.id;setEquipped(nextWeapon.id);setEnemyVersion(v=>v+1);return;
+    }
+    if(nearby&&throwableDist<2.35){objectAction.current={kind:"pickup",elapsed:0,itemId:nearby.id,attached:false,released:false};motion.current.specialMove="pickup";motion.current.actionProgress=0;motion.current.moving=false;return;}
   };
 
   const applyPipeImpact=(style:PipeAttackStyle)=>{
@@ -1338,7 +1344,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     jumpKickHitIds.current.clear();
   };
 
-  const doSuperPunch=()=>{if(!player.current||phase===3||!grounded.current||attackCooldown.current>0||motion.current.specialMove!==null||motion.current.grabTime>0||motion.current.attackTime>0||!spendEnergy(100))return;superPunchCombo.current={elapsed:0,hitMask:0,duration:1.65};motion.current.specialMove="superPunch";motion.current.actionProgress=0;motion.current.attackTime=1.65;motion.current.attackStyle=null;motion.current.attackProgress=0;motion.current.moving=false;attackCooldown.current=1.7;};
+  const doSuperPunch=()=>{if(!player.current||phase===3||!grounded.current||superPunchCombo.current!==null||motion.current.grabTime>0||objectAction.current!==null||!spendEnergy(100))return;pipeCombo.current=null;motion.current.crouch=false;superPunchCombo.current={elapsed:0,hitMask:0,duration:2.1};motion.current.specialMove="superPunch";motion.current.superPunchStep=0;motion.current.actionProgress=0;motion.current.attackTime=2.1;motion.current.attackStyle=null;motion.current.attackProgress=0;motion.current.moving=false;attackCooldown.current=2.15;};
   const doAttack=()=>{
     if(attackCooldown.current>0)return;
     if(!grounded.current&&!specialJumpActive.current&&phase!==3){
@@ -1512,17 +1518,6 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     player.current.position.x+=dir.x*3.35;
     player.current.position.z+=dir.z*3.35;
   };
-  const doSpecialStrike=(style:"sweep")=>{
-    if(attackCooldown.current>0||phase===3)return;
-    attackCooldown.current=0.68;motion.current.attackTime=0.58;motion.current.attackStyle=style;motion.current.attackProgress=0;motion.current.specialMove=style;
-    const target=nearest(2.15,1.15,-0.1);
-    if(!target)return;
-    const sweepDmg=phase===7&&target.boss?3:1;
-    if((target.kind==="brute"||target.boss)&&target.health>sweepDmg){target.health-=sweepDmg;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*4.2;target.vz=attackDirection.current.z*4.2;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,groundYAt(target.z)+0.55,target.z,14,4.5);setEnemyVersion(v=>v+1);return;}
-    if(target.boss)onBossHealth(0,100);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;
-    target.vx=attackDirection.current.x*3.6;target.vz=attackDirection.current.z*3.6;target.vy=1.2;
-    spawnGore(target.x,0.55,target.z,20,5.0);addBloodPool(target.x,target.z,0.85);onKill();onScore(100);setEnemyVersion(v=>v+1);
-  };
   const doHeadKick=()=>{
     if(!grounded.current&&!specialJumpActive.current&&phase!==3){
       doJumpKick();
@@ -1576,7 +1571,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
 
   useEffect(()=>{
-    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();if(k==="k"&&phase!==3)doGrab();if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="z")doSpecialStrike("sweep");if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if(k==="e"){if(phase===2&&player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<2.6&&!secretGardenOpen.current){secretGardenOpen.current=true;secretCabinetHintVisible.current=false;setShowSecretCabinetHint(false);setHallPropsVersion(v=>v+1);}else doPickup();}if(k==="g")doPickup();if(k==="v"&&phase===3){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&phase===3&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
+    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();if(k==="k"&&phase!==3)doGrab();if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if((k==="s"||k==="arrowdown")&&!e.repeat&&phase===1)doPickup(true);if(k==="e"){if(phase===2&&player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<2.6&&!secretGardenOpen.current){secretGardenOpen.current=true;secretCabinetHintVisible.current=false;setShowSecretCabinetHint(false);setHallPropsVersion(v=>v+1);}else doPickup();}if(k==="g")doPickup();if(k==="v"&&phase===3){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&phase===3&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
     const up=(e:KeyboardEvent)=>keys.current.delete(e.key.toLowerCase());
     window.addEventListener("keydown",down);window.addEventListener("keyup",up);return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
   });
@@ -1596,7 +1591,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       return;
     }
     if(characterMode==="ultra"&&ultraSpawnDelayRef.current>0&&ultraReadyRef.current&&rickVisibleSent.current){
-      ultraSpawnDelayRef.current=Math.max(0,ultraSpawnDelayRef.current-dt);
+      ultraSpawnDelayRef.current=Math.max(0,ultraSpawnDelayRef.current-Math.min(dt,0.1));
       if(ultraSpawnDelayRef.current<=0){
         setUltraMonstersReady(true);
         if(phase===1)setInitialEnemiesVisible(true);
@@ -1604,24 +1599,34 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     }
     const monstersReady=characterMode!=="ultra"||ultraSpawnDelayRef.current<=0;
     motion.current.weapon=equipped;
-    const c=controls.current;const prior=lastActions.current;
-    const attackHeld=c.attack||keys.current.has("j");
+    const c=controls.current;const q=queuedActions.current;const prior=lastActions.current;
+    const attackBtn=c.attack||!!q.attack;
+    const grabBtn=c.grab||!!q.grab;
+    const jumpBtn=c.jump||!!q.jump;
+    const pickupBtn=c.pickup||!!q.pickup;
+    const slideBtn=c.slide||!!q.slide;
+    const headKickBtn=c.headKick||!!q.headKick;
+    const superJumpBtn=c.superJump||!!q.superJump;
+    const escorraoBtn=c.escorrao||!!q.escorrao;
+    const superPunchBtn=c.superPunch||!!q.superPunch;
+    q.attack=false;q.grab=false;q.jump=false;q.crouch=false;q.pickup=false;q.slide=false;q.superJump=false;q.escorrao=false;q.headKick=false;q.superPunch=false;
+    const attackHeld=attackBtn||keys.current.has("j");
     if(!objectAction.current&&!superPunchCombo.current){
-      if(c.superPunch&&!prior.superPunch)doSuperPunch();
+      if(superPunchBtn&&!prior.superPunch)doSuperPunch();
       if(!superPunchCombo.current){if(attackHeld&&!prior.attack){if(heldThrowable.current!==null)doPickup();else doAttack();}
-      if(c.grab&&!prior.grab)doGrab();if(c.jump&&!prior.jump)doJump();if(c.pickup&&!prior.pickup)doPickup();
-      if(c.slide&&!prior.slide)doSlide();if(c.sweep&&!prior.sweep)doSpecialStrike("sweep");if(c.headKick&&!prior.headKick)doHeadKick();if(c.superJump&&!prior.superJump)doSuperJump();if(c.escorrao&&!prior.escorrao)doEscorrao();}
+      if(grabBtn&&!prior.grab)doGrab();if(jumpBtn&&!prior.jump)doJump();if(pickupBtn&&!prior.pickup)doPickup();
+      if(slideBtn&&!prior.slide)doSlide();if(headKickBtn&&!prior.headKick)doHeadKick();if(superJumpBtn&&!prior.superJump)doSuperJump();if(escorraoBtn&&!prior.escorrao)doEscorrao();}
     }
-    lastActions.current={attack:attackHeld,grab:c.grab,jump:c.jump,crouch:c.crouch,pickup:c.pickup,slide:c.slide,sweep:c.sweep,superJump:c.superJump,escorrao:c.escorrao,headKick:c.headKick,superPunch:c.superPunch};
+    lastActions.current={attack:attackHeld,grab:grabBtn,jump:jumpBtn,crouch:c.crouch,pickup:pickupBtn,slide:slideBtn,superJump:superJumpBtn,escorrao:escorraoBtn,headKick:headKickBtn,superPunch:superPunchBtn};
     attackCooldown.current=Math.max(0,attackCooldown.current-dt);grabCooldown.current=Math.max(0,grabCooldown.current-dt);slideCooldown.current=Math.max(0,slideCooldown.current-dt);
     motion.current.slideTime=Math.max(0,(motion.current.slideTime??0)-dt);specialJumpCooldown.current=Math.max(0,specialJumpCooldown.current-dt);escorraoCooldown.current=Math.max(0,escorraoCooldown.current-dt);
-    if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;motion.current.moving=false;motion.current.actionProgress=combo.elapsed/combo.duration;motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed%0.52)/0.52,0,1);const hitTimes=[0.32,0.82,1.32];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.35,1.65,-0.25);if(target){const spDmg=phase===7&&target.boss?3:1;if((target.kind==="brute"||target.boss)&&target.health>spDmg){target.health-=spDmg;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,groundYAt(target.z)+1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{if(target.boss)onBossHealth(0,100);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
+    if(superPunchCombo.current){const combo=superPunchCombo.current;combo.elapsed+=dt;const cycleDur=0.70;const punchIndex=Math.min(2,Math.floor(combo.elapsed/cycleDur)) as 0|1|2;motion.current.moving=false;motion.current.specialMove="superPunch";motion.current.superPunchStep=punchIndex;motion.current.actionProgress=THREE.MathUtils.clamp(combo.elapsed/combo.duration,0,1);motion.current.attackTime=Math.max(0,combo.duration-combo.elapsed);motion.current.attackProgress=THREE.MathUtils.clamp((combo.elapsed-punchIndex*cycleDur)/cycleDur,0,1);const hitTimes=[0.34,1.04,1.74];for(let i=0;i<3;i++){if(!(combo.hitMask&(1<<i))&&combo.elapsed>=hitTimes[i]){combo.hitMask|=1<<i;const target=nearest(2.45,1.65,-0.25);if(target){const spDmg=phase===7&&target.boss?3:1;if((target.kind==="brute"||target.boss)&&target.health>spDmg){target.health-=spDmg;if(target.boss)onBossHealth(target.health,100);target.vx=attackDirection.current.x*5.1;target.vz=attackDirection.current.z*5.1;target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;spawnGore(target.x,groundYAt(target.z)+1.1,target.z,18,5.2);setEnemyVersion(v=>v+1);}else{if(target.boss)onBossHealth(0,100);target.alive=false;target.health=0;target.bodyState="falling";target.fall=attackDirection.current.x||attackDirection.current.z||facing.current;target.vx=attackDirection.current.x*4.6;target.vz=attackDirection.current.z*4.6;target.vy=1.5;addBloodPool(target.x,target.z,1.05);spawnGore(target.x,0.8,target.z,24,5.8);onKill();onScore(150);setEnemyVersion(v=>v+1);}}}}if(combo.elapsed>=combo.duration){superPunchCombo.current=null;motion.current.specialMove=null;motion.current.superPunchStep=undefined;motion.current.actionProgress=0;motion.current.attackTime=0;motion.current.attackProgress=0;motion.current.moving=false;}}
     if(objectAction.current){const action=objectAction.current;action.elapsed+=dt;const duration=action.kind==="pickup"?0.88:0.78;motion.current.actionProgress=THREE.MathUtils.clamp(action.elapsed/duration,0,1);motion.current.moving=false;
       if(action.kind==="pickup"&&!action.attached&&action.elapsed>=0.43){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item){item.held=true;heldThrowable.current=item.id;setHeldThrowableKind(item.kind);action.attached=true;setEnemyVersion(v=>v+1);}else{objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
       if(action.kind==="throw"&&!action.released&&action.elapsed>=0.36){const item=throwableItems.current.find(v=>v.id===action.itemId);if(item&&player.current){const dir=attackDirection.current;item.held=false;item.thrown=true;item.age=0;item.x=player.current.position.x+dir.x*0.78-dir.z*0.12;item.y=groundYAt(player.current.position.z)+1.2+motion.current.jumpHeight;item.z=player.current.position.z+dir.z*0.78+dir.x*0.12;item.vx=dir.x*10.5;item.vy=4.2;item.vz=dir.z*10.5;}heldThrowable.current=null;setHeldThrowableKind(null);action.released=true;setEnemyVersion(v=>v+1);}
       if(action.elapsed>=duration){objectAction.current=null;motion.current.specialMove=null;motion.current.actionProgress=0;}}
     if(motion.current.slideTime<=0&&(motion.current.specialMove==="slide"||motion.current.specialMove==="escorrao"||motion.current.specialMove==="impact")){if(motion.current.specialMove==="escorrao"){escorraoVel.current={x:0,z:0};escorraoHitIds.current.clear();}motion.current.specialMove=null;}
-    if(motion.current.attackTime<=0&&(motion.current.specialMove==="sweep"||motion.current.specialMove==="headKick"||motion.current.specialMove==="jumpKick"))motion.current.specialMove=null;
+    if(motion.current.attackTime<=0&&(motion.current.specialMove==="headKick"||motion.current.specialMove==="jumpKick"))motion.current.specialMove=null;
     spitHitCooldown.current=Math.max(0,spitHitCooldown.current-dt);
     rickHitCooldown.current=Math.max(0,rickHitCooldown.current-dt);
     const damageRick=()=>{if(rickHitCooldown.current>0)return;rickHitCooldown.current=2.0;spitHitCooldown.current=Math.max(spitHitCooldown.current,2.0);onRickHit();};
@@ -1656,11 +1661,12 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const dx=THREE.MathUtils.clamp(c.horizontal+keyH,-1,1),dz=THREE.MathUtils.clamp(c.depth+keyD,-1,1);
     const objectActionActive=objectAction.current!==null||superPunchCombo.current!==null;
     const escorraoSliding=motion.current.specialMove==="escorrao"&&(motion.current.slideTime??0)>0;
-    const crouching=grounded.current&&(c.crouch||keys.current.has("x")||keys.current.has("control"))&&!escorraoSliding&&(motion.current.slideTime??0)<=0&&motion.current.grabTime<=0&&!objectActionActive&&motion.current.specialMove!=="sweep"&&motion.current.specialMove!=="headKick";
+    const crouching=grounded.current&&(c.crouch||keys.current.has("x")||keys.current.has("control"))&&!escorraoSliding&&(motion.current.slideTime??0)<=0&&motion.current.grabTime<=0&&!objectActionActive&&motion.current.specialMove!=="headKick";
     motion.current.crouch=crouching;
     const moving=Math.abs(dx)+Math.abs(dz)>0.08&&!objectActionActive;motion.current.moving=moving;
     const airSuperLeap=specialJumpActive.current&&!grounded.current&&!objectActionActive;
-    if(moving||airSuperLeap||escorraoSliding){
+    const superPunchSliding=superPunchCombo.current!==null&&grounded.current&&phase!==3;
+    if(moving||airSuperLeap||escorraoSliding||superPunchSliding){
       const v=moving?new THREE.Vector3(dx,0,dz).normalize():new THREE.Vector3(0,0,0);
       if(phase===3){
         const fwdX=-Math.sin(tpsYaw.current), fwdZ=-Math.cos(tpsYaw.current);
@@ -1679,9 +1685,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         if(!blockedByCover(rx,nextZ))player.current.position.z=nextZ;
       }else{
         const airScale=airSuperLeap?0.45:escorraoSliding?0.25:crouching?0.38:1;
-        const stepX=(moving?v.x*4.25*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.x*dt:0)+(escorraoSliding?escorraoVel.current.x*dt:0);
+        const spSlideVel=superPunchSliding?3.6+1.8*Math.sin((motion.current.attackProgress??0)*Math.PI):0;
+        const stepX=(moving?v.x*4.25*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.x*dt:0)+(escorraoSliding?escorraoVel.current.x*dt:0)+(superPunchSliding?attackDirection.current.x*spSlideVel*dt:0);
         const depthSpeed=phase===6||phase===7?4.4:phase===2?4.25:2.1;
-        const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0);
+        const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0)+(superPunchSliding?attackDirection.current.z*spSlideVel*dt:0);
         if(phase===1||phase===5||phase===6||phase===7){
           const depthLimit=phase===5?5.45:phase===6?5.35:phase===7?8.2:1.35;
           const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
@@ -1822,7 +1829,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           applyPipeImpact(style);
         }
       }
-    }else{
+    }else if(!superPunchCombo.current){
       motion.current.attackTime=Math.max(0,motion.current.attackTime-dt);
       if(motion.current.attackTime<=0){
         motion.current.attackStyle=null;
@@ -1868,26 +1875,36 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
     }
 
+    const phase1Aspect=size.width>0?size.width/Math.max(1,size.height):16/9;
+    const phase1HalfW=5.4*phase1Aspect;
     if(phase===1){
-      const close=pickups.current.some(p=>!p.collected&&Math.hypot(px-p.x,pz-p.z)<1.4);
-      if(close)doPickup();
-
-      const spawnWave = (waveId:number, triggerX:number, list:{x:number;z:number;kind:EnemyKind}[]) => {
-        if(monstersReady && initialEnemiesVisible && px>=triggerX && !triggeredWaves.current.has(waveId)){
+      const camCenterX=camera.position.x;
+      const offscreenX=(side:"left"|"right",stagger:number)=>{
+        const resolvedSide=side==="left"&&px<-18?"right":side==="right"&&px>54?"left":side;
+        if(resolvedSide==="right"){
+          return Math.max(camCenterX,px)+phase1HalfW+2.2+stagger;
+        }
+        return Math.min(camCenterX,px)-phase1HalfW-2.2-stagger;
+      };
+      const spawnWave=(waveId:number,triggerX:number,list:{side:"left"|"right";z:number;kind:EnemyKind}[])=>{
+        if(monstersReady&&initialEnemiesVisible&&px>=triggerX&&!triggeredWaves.current.has(waveId)){
           triggeredWaves.current.add(waveId);
-          list.forEach((s,idx)=>enemies.current.push(makeEnemy(nextEnemyId.current++, s.x, s.z, s.kind, idx*1.3, true)));
+          list.forEach((s,idx)=>enemies.current.push(makeEnemy(nextEnemyId.current++,offscreenX(s.side,idx*1.6),s.z,s.kind,idx*1.3,true)));
           setEnemyVersion(v=>v+1);
         }
       };
-      spawnWave(1, 2.0, [{x:10.5,z:-0.65,kind:"crawler"},{x:-4.5,z:0.65,kind:"crawler"}]);
-      spawnWave(2, 11.0, [{x:19.5,z:0.7,kind:"spitter"},{x:5.5,z:-0.55,kind:"crawler"}]);
-      spawnWave(3, 21.0, [{x:29.5,z:-0.65,kind:"brute"},{x:15.0,z:0.6,kind:"crawler"}]);
-      spawnWave(4, 31.0, [{x:39.5,z:0.6,kind:"spitter"},{x:25.0,z:-0.6,kind:"crawler"}]);
-      spawnWave(5, 41.0, [{x:49.5,z:-0.6,kind:"brute"},{x:36.0,z:0.65,kind:"crawler"}]);
-      spawnWave(6, 51.0, [{x:58.5,z:0.6,kind:"brute"},{x:56.2,z:-0.65,kind:"spitter"},{x:60.0,z:-0.6,kind:"spitter"}]);
+      spawnWave(0,-999,[{side:"right",z:-0.65,kind:"crawler"},{side:"right",z:0.65,kind:"crawler"}]);
+      spawnWave(1,-15.5,[{side:"right",z:-0.65,kind:"spitter"},{side:"right",z:0.7,kind:"crawler"}]);
+      spawnWave(2,-6.0,[{side:"right",z:0.65,kind:"crawler"},{side:"left",z:-0.6,kind:"brute"}]);
+      spawnWave(3,4.0,[{side:"right",z:-0.65,kind:"crawler"},{side:"right",z:0.65,kind:"spitter"},{side:"left",z:0.45,kind:"crawler"}]);
+      spawnWave(4,14.0,[{side:"right",z:-0.6,kind:"brute"},{side:"left",z:0.65,kind:"crawler"}]);
+      spawnWave(5,24.0,[{side:"right",z:0.6,kind:"spitter"},{side:"right",z:-0.6,kind:"crawler"},{side:"left",z:-0.45,kind:"crawler"}]);
+      spawnWave(6,34.0,[{side:"right",z:-0.55,kind:"brute"},{side:"left",z:0.65,kind:"crawler"}]);
+      spawnWave(7,44.0,[{side:"right",z:-0.6,kind:"spitter"},{side:"left",z:0.6,kind:"brute"}]);
+      spawnWave(8,52.0,[{side:"right",z:0.55,kind:"brute"},{side:"right",z:-0.65,kind:"spitter"},{side:"left",z:-0.55,kind:"spitter"}]);
     }else if(phase===3&&rickVisibleSent.current){
       if(phase3SpawnDelay.current>0){
-        phase3SpawnDelay.current=Math.max(0,phase3SpawnDelay.current-dt);
+        phase3SpawnDelay.current=Math.max(0,phase3SpawnDelay.current-Math.min(dt,0.1));
       }else if(monstersReady){
         if(!phase3InitialWaveSpawned.current){
           phase3InitialWaveSpawned.current=true;
@@ -2261,7 +2278,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }else if(phase===1){
           if(!e.activated&&Math.hypot(px-e.x,pz-e.z)<11.5)e.activated=true;
           if(e.activated){
-            if(Math.abs(px-e.x)>0.85)e.x+=Math.sign(px-e.x)*1.2*dt;
+            const outsideCamera=Math.abs(e.x-camera.position.x)>phase1HalfW-0.35;
+            const walkSpeed=outsideCamera?2.35:1.25;
+            if(Math.abs(px-e.x)>0.85)e.x+=Math.sign(px-e.x)*walkSpeed*dt;
             e.z+=Math.sign(pz-e.z)*Math.min(Math.abs(pz-e.z),1.2*dt);
             group.rotation.y=THREE.MathUtils.damp(group.rotation.y,px>=e.x?0.82:-0.82,6,dt);
           }
@@ -2358,7 +2377,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.z=THREE.MathUtils.clamp(e.z,-38.0,28.5);
       }else if(phase===1||phase===5||phase===6||phase===7){
         const enemyDepthLimit=phase===5?5.45:phase===6?5.35:phase===7?8.2:1.35;
-        e.x=THREE.MathUtils.clamp(e.x,phase===7?-21.5:-32.0,phase===7?21.5:65.0);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
+        const minEnemyX=phase===7?-21.5:phase===1?-45.0:-32.0;
+        const maxEnemyX=phase===7?21.5:phase===1?82.0:65.0;
+        e.x=THREE.MathUtils.clamp(e.x,minEnemyX,maxEnemyX);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
       }else{
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
       }
@@ -2698,7 +2719,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     ))}
 
     {(characterMode!=="ultra"||ultraMonstersReady)&&enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,e.stickRot]:undefined} scale={e.boss?(phase===7?1.38:2.15):1}>
-      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
+      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>:phase===1&&characterMode==="ultra"?<MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
       {e.boss&&phase!==7&&<group>
         <mesh position={[-0.42,0.52,0.2]} rotation={[0.2,0.3,0.4]}><boxGeometry args={[0.34,0.42,0.3]}/><meshStandardMaterial color="#6b4842" roughness={0.9}/></mesh>
         <mesh position={[0.46,0.78,-0.08]} rotation={[0.4,0.1,-0.3]}><boxGeometry args={[0.28,0.5,0.26]}/><meshStandardMaterial color="#8a6251" roughness={0.9}/></mesh>
@@ -2857,12 +2878,13 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const joystickRef=useRef<HTMLDivElement>(null);
   const joystickInput=useRef({x:0,y:0,pointerId:-1});
   const [knob,setKnob]=useState({x:0,y:0});
-  const controls=useRef<WorldControls>({horizontal:0,depth:0,attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,sweep:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
+  const controls=useRef<WorldControls>({horizontal:0,depth:0,attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
+  const queuedActions=useRef<Partial<Record<WorldActionKey,boolean>>>({});
   const updateJoystick=(event:ReactPointerEvent<HTMLDivElement>)=>{const el=joystickRef.current;if(!el)return;const r=el.getBoundingClientRect();const dx=event.clientX-(r.left+r.width/2),dy=event.clientY-(r.top+r.height/2),radius=r.width*0.34,d=Math.hypot(dx,dy),scale=d>radius?radius/d:1;const x=dx*scale,y=dy*scale;joystickInput.current.x=x/radius;joystickInput.current.y=y/radius;controls.current.horizontal=x/radius;controls.current.depth=y/radius;setKnob({x,y});};
   const releaseJoystick=(event:ReactPointerEvent<HTMLDivElement>)=>{if(joystickInput.current.pointerId!==event.pointerId)return;joystickInput.current={x:0,y:0,pointerId:-1};controls.current.horizontal=0;controls.current.depth=0;setKnob({x:0,y:0});if(joystickRef.current?.hasPointerCapture(event.pointerId))joystickRef.current.releasePointerCapture(event.pointerId);};
-  const setAction=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick"|"superPunch",value:boolean)=>{controls.current[key]=value;};
-  const press=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick"|"superPunch")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,true);};
-  const release=(key:"attack"|"grab"|"jump"|"crouch"|"pickup"|"slide"|"sweep"|"superJump"|"escorrao"|"headKick"|"superPunch")=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,false);};
+  const setAction=(key:WorldActionKey,value:boolean)=>{controls.current[key]=value;if(value)queuedActions.current[key]=true;};
+  const press=(key:WorldActionKey)=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,true);};
+  const release=(key:WorldActionKey)=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,false);};
   const handleStageChange=(stage:1|2|3|4|5|6|7)=>{
     setWorldPhase(stage);
     if(stage===2)setHDZoom(1);
@@ -2959,7 +2981,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} characterMode={characterMode} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} queuedActions={queuedActions} characterMode={characterMode} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(
@@ -3016,7 +3038,6 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
         {energy>=67&&<button type="button" className="action-button action-special" aria-label="Escorão" onPointerDown={press("escorrao")} onPointerUp={release("escorrao")} onPointerCancel={release("escorrao")} onPointerLeave={release("escorrao")}>ESCORÃO</button>}
         <button type="button" className="action-button action-headkick" aria-label="Chute" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTE</button>
         <button type="button" className="action-button action-slide" aria-label="Deslizar" onPointerDown={press("slide")} onPointerUp={release("slide")} onPointerCancel={release("slide")} onPointerLeave={release("slide")}>DESLIZAR</button>
-        <button type="button" className="action-button action-sweep" aria-label="Rasteira" onPointerDown={press("sweep")} onPointerUp={release("sweep")} onPointerCancel={release("sweep")} onPointerLeave={release("sweep")}>RASTEIRA</button>
       </>}
     </div>
     <div ref={joystickRef} className="virtual-joystick" role="application" aria-label="Joystick virtual para movimentar Rick"

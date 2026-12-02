@@ -4,7 +4,7 @@ import * as THREE from "three";
 
 export type RickWeaponId = "sickle" | "pipe" | "machete" | "shotgun";
 
-export type RickPipeAttackStyle = "bat" | "overhead" | "macheteHead" | "macheteArm" | "sweep";
+export type RickPipeAttackStyle = "bat" | "overhead" | "macheteHead" | "macheteArm";
 
 export type RickMotion = {
   moving: boolean;
@@ -15,13 +15,14 @@ export type RickMotion = {
   jumpHeight: number;
   weapon: RickWeaponId | null;
   slideTime?: number;
-  specialMove?: "slide" | "sweep" | "escorrao" | "superJump" | "impact" | "headKick" | "jumpKick" | "pickup" | "throw" | "superPunch" | null;
+  specialMove?: "slide" | "escorrao" | "superJump" | "impact" | "headKick" | "jumpKick" | "pickup" | "throw" | "superPunch" | null;
   actionProgress?: number;
   superJumpTuck?: boolean;
   crouch?: boolean;
   grabStyle?: "throw" | "piledriver" | null;
   shotgunAimPitch?: number;
   shotgunAimYaw?: number;
+  superPunchStep?: 0 | 1 | 2;
 };
 
 type Props = { motion: RickMotion; equippedWeapon?: RickWeaponId | null };
@@ -53,20 +54,32 @@ const BONE_R_THIGH = 11;
 const BONE_R_KNEE = 12;
 
 
-function SuperPunchFlame({ active }: { active: boolean }) {
+function SuperPunchFlame({ motion }: { motion: RickMotion }) {
   const flameRef = useRef<THREE.Group>(null);
-  useFrame((_, dt) => {
+  const lightRef = useRef<THREE.PointLight>(null);
+  useFrame(() => {
     if (!flameRef.current) return;
+    const active = motion.specialMove === "superPunch" && motion.attackTime > 0 && motion.superPunchStep !== 1;
+    flameRef.current.visible = active;
+    if (lightRef.current) {
+      lightRef.current.intensity = active ? 2.4 : 0;
+    }
+    if (!active) return;
     const t = performance.now() * 0.001;
-    flameRef.current.scale.set(0.82 + Math.sin(t * 17) * 0.12, 0.92 + Math.sin(t * 23) * 0.18, 0.82 + Math.sin(t * 19) * 0.1);
+    const pulse = 1 + Math.sin(THREE.MathUtils.clamp(motion.attackProgress ?? 0, 0, 1) * Math.PI) * 0.25;
+    flameRef.current.scale.set(
+      (0.86 + Math.sin(t * 17) * 0.12) * pulse,
+      (0.98 + Math.sin(t * 23) * 0.18) * pulse,
+      (0.86 + Math.sin(t * 19) * 0.1) * pulse
+    );
     flameRef.current.rotation.z = Math.sin(t * 11) * 0.13;
   });
-  return <group ref={flameRef} visible={active} position={[0.03, -0.47, -0.025]}>
+  return <group ref={flameRef} visible={false} position={[0.03, -0.47, -0.025]}>
     <mesh position={[0, 0.02, 0]} rotation={[0, 0, -0.12]}><sphereGeometry args={[0.19, 12, 10]}/><meshBasicMaterial color="#ff3b08"/></mesh>
     <mesh position={[0.02, 0.13, 0]} rotation={[0, 0, 0.08]}><coneGeometry args={[0.17, 0.42, 10]}/><meshBasicMaterial color="#ff7900"/></mesh>
     <mesh position={[0.01, 0.15, 0.015]} rotation={[0, 0, -0.08]}><coneGeometry args={[0.105, 0.31, 10]}/><meshBasicMaterial color="#ffe23b"/></mesh>
     <mesh position={[0, 0.04, 0.025]}><sphereGeometry args={[0.105, 12, 10]}/><meshBasicMaterial color="#fff2b0"/></mesh>
-    <pointLight color="#ff5a0a" intensity={active ? 2.1 : 0} distance={1.7}/>
+    <pointLight ref={lightRef} color="#ff5a0a" intensity={0} distance={2.1}/>
   </group>;
 }
 function smoothstep(edge0: number, edge1: number, x: number) {
@@ -824,6 +837,7 @@ export default function RickTaylorCharacter({ motion, equippedWeapon = null }: P
   const leftBootMount = useRef<THREE.Group>(null);
   const rightBootMount = useRef<THREE.Group>(null);
   const muzzleRef = useRef<THREE.Group>(null);
+  const weaponWrapRef = useRef<THREE.Group>(null);
   const gaitPhase = useRef(0);
   const flexState = useRef({ left: 0.15, right: 0.18, leg: 0.1 });
 
@@ -1674,9 +1688,84 @@ const {
     const crouchAmt = crouchRef.current > 0.005 ? crouchRef.current : 0;
 
     // Update bone hierarchy with natural spine distribution & damped kinematics
-    if(motion.specialMove==="superPunch"&&motion.attackTime>0){const q=THREE.MathUtils.clamp(motion.attackProgress??0,0,1);torsoRotY=-0.20*Math.sin(q*Math.PI);torsoRotX=0.04;rShoulderX=THREE.MathUtils.lerp(-0.62,0.92,q);rShoulderZ=THREE.MathUtils.lerp(-0.22,-0.42,q);rElbowX=THREE.MathUtils.lerp(1.72,0.38,q);lShoulderX=THREE.MathUtils.lerp(0.42,-0.55,q);lShoulderZ=THREE.MathUtils.lerp(0.12,0.32,q);lElbowX=THREE.MathUtils.lerp(1.15,1.65,q);}
+    const superPunchActive = motion.specialMove === "superPunch" && motion.attackTime > 0;
+    const superPunchLeft = superPunchActive && motion.superPunchStep === 1;
+    if (superPunchActive) {
+      const q = THREE.MathUtils.clamp(motion.attackProgress ?? 0, 0, 1);
+      torsoRotZ = 0;
+      let spY = 0;
+      let spX = 0.14;
+      let pShX = 0.12;
+      let pShZ = -0.08;
+      let pElX = 0.52;
+      let gShX = 0.32;
+      let gShZ = 0.14;
+      let gElX = 1.08;
+
+      if (q < 0.24) {
+        const w = smoothstep(0, 0.24, q);
+        spY = THREE.MathUtils.lerp(0, -0.44, w);
+        spX = THREE.MathUtils.lerp(0.10, 0.16, w);
+        pShX = THREE.MathUtils.lerp(0.12, -0.68, w);
+        pShZ = THREE.MathUtils.lerp(-0.08, -0.22, w);
+        pElX = THREE.MathUtils.lerp(0.52, 1.76, w);
+        gShX = THREE.MathUtils.lerp(0.32, 0.84, w);
+        gShZ = 0.14;
+        gElX = 1.08;
+      } else if (q < 0.54) {
+        const s = (q - 0.24) / 0.3;
+        const snap = 1 - Math.pow(1 - s, 3);
+        spY = THREE.MathUtils.lerp(-0.44, 0.56, snap);
+        spX = THREE.MathUtils.lerp(0.16, 0.28, snap);
+        pShX = THREE.MathUtils.lerp(-0.68, 1.62, snap);
+        pShZ = THREE.MathUtils.lerp(-0.22, 0.16, snap);
+        pElX = THREE.MathUtils.lerp(1.76, 0.04, snap);
+        gShX = THREE.MathUtils.lerp(0.84, -0.32, snap);
+        gShZ = THREE.MathUtils.lerp(0.14, 0.26, snap);
+        gElX = THREE.MathUtils.lerp(1.08, 1.38, snap);
+      } else if (q < 0.68) {
+        spY = 0.56;
+        spX = 0.28;
+        pShX = 1.62;
+        pShZ = 0.16;
+        pElX = 0.04;
+        gShX = -0.32;
+        gShZ = 0.26;
+        gElX = 1.38;
+      } else {
+        const r = smoothstep(0.68, 1, q);
+        spY = THREE.MathUtils.lerp(0.56, -0.32, r);
+        spX = THREE.MathUtils.lerp(0.28, 0.14, r);
+        pShX = THREE.MathUtils.lerp(1.62, -0.52, r);
+        pShZ = THREE.MathUtils.lerp(0.16, -0.18, r);
+        pElX = THREE.MathUtils.lerp(0.04, 1.62, r);
+        gShX = THREE.MathUtils.lerp(-0.32, 0.72, r);
+        gShZ = THREE.MathUtils.lerp(0.26, 0.14, r);
+        gElX = THREE.MathUtils.lerp(1.38, 1.08, r);
+      }
+
+      if (superPunchLeft) {
+        torsoRotY = -spY;
+        torsoRotX = spX;
+        lShoulderX = pShX;
+        lShoulderZ = -pShZ;
+        lElbowX = pElX;
+        rShoulderX = gShX;
+        rShoulderZ = -gShZ;
+        rElbowX = gElX;
+      } else {
+        torsoRotY = spY;
+        torsoRotX = spX;
+        rShoulderX = pShX;
+        rShoulderZ = pShZ;
+        rElbowX = pElX;
+        lShoulderX = gShX;
+        lShoulderZ = gShZ;
+        lElbowX = gElX;
+      }
+    }
     const bounceY = motion.moving ? Math.abs(Math.sin(phase * 2)) * 0.045 : Math.sin(t * 1.7) * 0.009;
-    hipsBone.position.y = 1.05 + bounceY - objectCrouch * 0.22 - crouchAmt * 0.22;
+    hipsBone.position.y = 1.05 + bounceY - objectCrouch * 0.22 - crouchAmt * 0.22 - (superPunchActive ? 0.12 : 0);
 
     const shotgunFiring = activeWeapon === "shotgun" && motion.attackTime > 0;
     const superJumpAir = motion.specialMove === "superJump" && motion.jumpHeight > 0.05;
@@ -1684,10 +1773,10 @@ const {
     const escorraoActive = motion.specialMove === "escorrao";
     const headKickActive = motion.specialMove === "headKick" && motion.attackTime > 0;
     const jumpKickActive = motion.specialMove === "jumpKick" && motion.jumpHeight > 0.04;
-    const torsoDamp = shotgunFiring ? 38 : superJumpAir ? 5.2 : headKickActive || jumpKickActive ? 28 : 18;
-    const armDamp = shotgunFiring ? 48 : superJumpAir ? 5.2 : 24;
-    const legDamp = superJumpAir ? (superJumpTucked ? 4.8 : 5.5) : headKickActive || jumpKickActive ? 30 : 12;
-    const kneeDamp = superJumpAir ? (superJumpTucked ? 5.2 : 5.5) : headKickActive || jumpKickActive ? 30 : 14;
+    const torsoDamp = shotgunFiring ? 38 : superPunchActive ? 42 : superJumpAir ? 5.2 : headKickActive || jumpKickActive ? 28 : 18;
+    const armDamp = shotgunFiring ? 48 : superPunchActive ? 48 : superJumpAir ? 5.2 : 24;
+    const legDamp = superJumpAir ? (superJumpTucked ? 4.8 : 5.5) : superPunchActive ? 24 : headKickActive || jumpKickActive ? 30 : 12;
+    const kneeDamp = superJumpAir ? (superJumpTucked ? 5.2 : 5.5) : superPunchActive ? 24 : headKickActive || jumpKickActive ? 30 : 14;
 
     let kickThigh = 0;
     let kickKnee = 0;
@@ -1723,8 +1812,6 @@ const {
         torsoRotY = THREE.MathUtils.lerp(-0.42, 0, k);
       }
       lShoulderX = 0.88; rShoulderX = 0.72; lElbowX = 1.32; rElbowX = 1.32;
-    } else if (motion.specialMove === "sweep") {
-      torsoRotX=0.28;rShoulderX=0.72;lShoulderX=0.68;rElbowX=0.95;lElbowX=0.95;
     } else if (escorraoActive) {
       torsoRotY=0.62;torsoRotX=0.36;torsoRotZ=-0.18;rShoulderX=0.85;rShoulderZ=0.36;rElbowX=1.68;lShoulderX=-0.35;lShoulderZ=0.24;lElbowX=1.15;
     } else if (motion.specialMove === "slide") {
@@ -1757,13 +1844,13 @@ const {
     headBone.rotation.y = THREE.MathUtils.damp(headBone.rotation.y, -torsoRotY * 0.40, 14, dt);
     headBone.rotation.x = THREE.MathUtils.damp(headBone.rotation.x, grab * 0.08 - torsoRotX * 0.35 - objectCrouch * 0.24 - crouchAmt * 0.22, 10, dt);
 
-    leftShoulderBone.rotation.x = THREE.MathUtils.damp(leftShoulderBone.rotation.x, lShoulderX, shotgunFiring ? 44 : superJumpAir ? 5.2 : 22, dt);
-    leftShoulderBone.rotation.z = THREE.MathUtils.damp(leftShoulderBone.rotation.z, lShoulderZ, superJumpAir ? 5.2 : 18, dt);
+    leftShoulderBone.rotation.x = THREE.MathUtils.damp(leftShoulderBone.rotation.x, lShoulderX, shotgunFiring ? 44 : superPunchActive ? 48 : superJumpAir ? 5.2 : 22, dt);
+    leftShoulderBone.rotation.z = THREE.MathUtils.damp(leftShoulderBone.rotation.z, lShoulderZ, superPunchActive ? 48 : superJumpAir ? 5.2 : 18, dt);
     rightShoulderBone.rotation.x = THREE.MathUtils.damp(rightShoulderBone.rotation.x, rShoulderX, armDamp, dt);
-    rightShoulderBone.rotation.z = THREE.MathUtils.damp(rightShoulderBone.rotation.z, rShoulderZ, superJumpAir ? 5.2 : 20, dt);
+    rightShoulderBone.rotation.z = THREE.MathUtils.damp(rightShoulderBone.rotation.z, rShoulderZ, superPunchActive ? 48 : superJumpAir ? 5.2 : 20, dt);
 
     const nextLElbow = leftForearm.current
-      ? THREE.MathUtils.damp(leftForearm.current.rotation.x, lElbowX, shotgunFiring ? 44 : superJumpAir ? 5.2 : 22, dt)
+      ? THREE.MathUtils.damp(leftForearm.current.rotation.x, lElbowX, shotgunFiring ? 44 : superPunchActive ? 48 : superJumpAir ? 5.2 : 22, dt)
       : lElbowX;
     const nextRElbow = rightForearm.current
       ? THREE.MathUtils.damp(rightForearm.current.rotation.x, rElbowX, armDamp, dt)
@@ -1775,32 +1862,31 @@ const {
     rightElbowBone.rotation.x = nextRElbow;
 
     const sliding=motion.specialMove==="slide"?THREE.MathUtils.clamp((motion.slideTime??0)/0.58,0,1):0;
-    const sweeping=motion.specialMove==="sweep"?1:0;
     const superJumpThigh = superJumpTucked ? 1.38 : -0.95;
     const superJumpKnee = superJumpTucked ? -1.78 : -0.22;
     const crouchWalkL = motion.moving ? stride * 0.22 : 0;
     const crouchWalkR = motion.moving ? oppositeStride * 0.22 : 0;
     leftThighBone.rotation.x = THREE.MathUtils.damp(
       leftThighBone.rotation.x,
-      jumpKickActive ? 1.48 : headKickActive ? kickThigh : crouchAmt > 0.02 ? crouchAmt * (1.12 + crouchWalkL) : objectCrouch > 0.02 ? objectCrouch * 0.74 : escorraoActive ? 0.48 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : sweeping?1.18:motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.78:motion.moving ? stride * 0.48 : 0.015 * Math.sin(t),
+      jumpKickActive ? 1.48 : headKickActive ? kickThigh : crouchAmt > 0.02 ? crouchAmt * (1.12 + crouchWalkL) : objectCrouch > 0.02 ? objectCrouch * 0.74 : superPunchActive ? (superPunchLeft ? -0.34 : 0.62) : escorraoActive ? 0.48 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.78:motion.moving ? stride * 0.48 : 0.015 * Math.sin(t),
       legDamp,
       dt
     );
     rightThighBone.rotation.x = THREE.MathUtils.damp(
       rightThighBone.rotation.x,
-      jumpKickActive ? 0.92 : headKickActive ? -0.16 : crouchAmt > 0.02 ? crouchAmt * (0.95 + crouchWalkR) : objectCrouch > 0.02 ? objectCrouch * 0.74 : escorraoActive ? -0.62 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : sweeping?-0.72:motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.55:motion.moving ? oppositeStride * 0.48 : -0.015 * Math.sin(t),
+      jumpKickActive ? 0.92 : headKickActive ? -0.16 : crouchAmt > 0.02 ? crouchAmt * (0.95 + crouchWalkR) : objectCrouch > 0.02 ? objectCrouch * 0.74 : superPunchActive ? (superPunchLeft ? 0.62 : -0.44) : escorraoActive ? -0.62 : piledriverCrouch > 0.02 ? piledriverCrouch * 0.78 : motion.specialMove==="superJump"?superJumpThigh:motion.specialMove==="impact"?0.72:sliding?0.55:motion.moving ? oppositeStride * 0.48 : -0.015 * Math.sin(t),
       legDamp,
       dt
     );
     leftKneeBone.rotation.x = THREE.MathUtils.damp(
       leftKneeBone.rotation.x,
-      jumpKickActive ? -0.08 : headKickActive ? kickKnee : crouchAmt > 0.02 ? -crouchAmt * 1.75 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : escorraoActive ? -0.68 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : sweeping?-0.35:motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -swing * 0.82 : 0,
+      jumpKickActive ? -0.08 : headKickActive ? kickKnee : crouchAmt > 0.02 ? -crouchAmt * 1.75 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : superPunchActive ? (superPunchLeft ? -0.32 : -0.82) : escorraoActive ? -0.68 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -swing * 0.82 : 0,
       kneeDamp,
       dt
     );
     rightKneeBone.rotation.x = THREE.MathUtils.damp(
       rightKneeBone.rotation.x,
-      jumpKickActive ? -1.75 : headKickActive ? -0.18 : crouchAmt > 0.02 ? -crouchAmt * 1.58 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : escorraoActive ? -0.38 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : sweeping?-0.95:motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -oppositeSwing * 0.82 : 0,
+      jumpKickActive ? -1.75 : headKickActive ? -0.18 : crouchAmt > 0.02 ? -crouchAmt * 1.58 : objectCrouch > 0.02 ? -objectCrouch * 1.08 : superPunchActive ? (superPunchLeft ? -0.82 : -0.32) : escorraoActive ? -0.38 : piledriverCrouch > 0.02 ? -piledriverCrouch * 1.25 : motion.specialMove==="superJump"?superJumpKnee:motion.specialMove==="impact"?-1.15:sliding?-0.18:motion.moving ? -oppositeSwing * 0.82 : 0,
       kneeDamp,
       dt
     );
@@ -1862,8 +1948,11 @@ const {
     if (muzzleRef.current) {
       muzzleRef.current.visible = activeWeapon === "shotgun" && motion.attackTime > 0 && p >= 0.18 && p <= 0.40;
     }
-    root.current.position.y = motion.jumpHeight - sliding*0.48 - sweeping*0.08 - (escorraoActive?0.14:0) - piledriverCrouch*0.24 - objectCrouch*0.18 - crouchAmt*0.34;
-    root.current.rotation.x = THREE.MathUtils.damp(root.current.rotation.x,sliding*0.18+sweeping*0.06+(escorraoActive?0.16:0)+(headKickActive?-0.12:0)+(jumpKickActive?-0.14:0),18,dt);
+    if (weaponWrapRef.current) {
+      weaponWrapRef.current.visible = !(motion.specialMove === "superPunch" && motion.attackTime > 0);
+    }
+    root.current.position.y = motion.jumpHeight - sliding*0.48 - (escorraoActive?0.14:0) - (superPunchActive?0.06:0) - piledriverCrouch*0.24 - objectCrouch*0.18 - crouchAmt*0.34;
+    root.current.rotation.x = THREE.MathUtils.damp(root.current.rotation.x,sliding*0.18+(escorraoActive?0.16:0)+(superPunchActive?0.14:0)+(headKickActive?-0.12:0)+(jumpKickActive?-0.14:0),18,dt);
   });
 
   return (
@@ -1916,7 +2005,7 @@ const {
       </group>
       <group ref={rightArmMount} position={[0.47, 1.66, 0]}>
         <group ref={rightForearm} position={[0.06, -0.52, 0]}>
-          <SuperPunchFlame active={motion.specialMove === "superPunch" && motion.attackTime > 0 && ((motion.attackProgress ?? 0) < 0.46 || ((motion.attackProgress ?? 0) > 0.52 && (motion.attackProgress ?? 0) < 0.86) || (motion.attackProgress ?? 0) > 0.91)} />
+          <SuperPunchFlame motion={motion} />
           <mesh geometry={assets.capsule} material={assets.skin} position={[0.02, -0.24, -0.015]} rotation={[0, 0, -0.04]} castShadow receiveShadow />
           {ellipsoid(assets.sphere, assets.skinLight, [0.03, -0.47, -0.025], [0.16, 0.15, 0.15])}
           {[-0.09, -0.035, 0.02, 0.075].map((x, i) => (
@@ -1924,7 +2013,7 @@ const {
               <mesh geometry={assets.capsule} material={assets.skinLight} position={[x, -0.56, -0.105]} rotation={[0, 0, Math.PI / 2]} scale={[0.34, 0.34, 0.34]} castShadow />
             </group>
           ))}
-          <group position={[0.03, -0.47, -0.025]}>
+          <group ref={weaponWrapRef} position={[0.03, -0.47, -0.025]}>
             {equippedWeapon && <HeldWeaponMesh id={equippedWeapon} muzzleRef={muzzleRef} />}
           </group>
         </group>
