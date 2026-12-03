@@ -244,7 +244,7 @@ export default function MonsterCharacterUltra({
         }
       })
       .catch((err) => {
-        console.warn(`[MonsterCharacterUltra] Falha ao carregar modelo Ultra para ${kind === "crawler" && !monster11Failed ? MONSTER_GLB_11_URL : MONSTER_GLB_12_URL}; usando fallback procedural. Etapa: carregamento/decodificação. Erro original:`, err);
+        console.warn(`[MonsterCharacterUltra] Falha ao carregar modelo Ultra para ${MONSTER_GLB_URL}; usando fallback procedural. Etapa: carregamento/decodificação. Erro original:`, err);
         if (cancelled) return;
         setLoadFailed(true);
         onReadyRef.current?.();
