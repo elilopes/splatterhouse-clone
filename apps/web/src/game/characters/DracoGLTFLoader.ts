@@ -55,7 +55,7 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
     const length = view.getUint32(offset, true);
     const type = view.getUint32(offset + 4, true);
     offset += 8;
-    if (offset + length > normalized.byteLength) return changed ? normalized.buffer : buffer;
+    if (offset + length > normalized.byteLength) return changed ? normalized.buffer as ArrayBuffer : buffer;
     const data = normalized.slice(offset, offset + length);
     if (type === 0x4e4f534a) {
       jsonIndex = chunks.length;
