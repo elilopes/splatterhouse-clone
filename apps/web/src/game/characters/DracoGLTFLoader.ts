@@ -176,7 +176,8 @@ function validateGLB(json: GLBJson, binaryLength: number, url: string): string[]
     }
   }
   for (const [i, texture] of (json.textures ?? []).entries()) {
-    const textureExtensions = texture.extensions as { KHR_texture_basisu?: { source?: number }; EXT_texture_webp?: { source?: number } } | undefined;\n    const source = texture.source ?? textureExtensions?.KHR_texture_basisu?.source ?? textureExtensions?.EXT_texture_webp?.source;
+    const textureExtensions = texture.extensions as { KHR_texture_basisu?: { source?: number }; EXT_texture_webp?: { source?: number } } | undefined;
+    const source = texture.source ?? textureExtensions?.KHR_texture_basisu?.source ?? textureExtensions?.EXT_texture_webp?.source;
     if (source === undefined || !json.images?.[source]) fail("validação de texturas", `Textura ${i} aponta para imagem inexistente`);
   }
   for (const [i, image] of (json.images ?? []).entries()) {
