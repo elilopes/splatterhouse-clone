@@ -92,9 +92,9 @@ function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
 
     while (current && !BODY_BONE_PATTERN.test(current.name) && !LIMB_NAME_PATTERN.test(current.name)) {
       chain.unshift(current);
-      const parent = current.parent;
-      if (!parent || !isBone(parent)) break;
-      const boneChildren = parent.children.filter((child) => isBone(child));
+      const parentNode: THREE.Object3D | null = current.parent;
+      if (!parentNode || !isBone(parentNode)) break;
+      const boneChildren = parentNode.children.filter((child) => isBone(child));
       if (boneChildren.length !== 1) break;
       current = parent;
     }
