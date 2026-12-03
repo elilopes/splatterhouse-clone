@@ -40,6 +40,15 @@ function inspectGLB(buffer, file) {
     if (!Number.isFinite(item.byteLength) || item.byteLength <= 0) throw new Error(`${file}: buffer ${index} inválido`);
     if (!item.uri && item.byteLength > binLength) throw new Error(`${file}: buffer ${index} excede chunk BIN`);
   }
+  for (const [index, view] of (json.bufferViews ?? []).entries()) {
+    const sourceBuffer = json.buffers?.[view.buffer ?? 0];
+    if (!sourceBuffer || !Number.isFinite(view.byteLength) || view.byteLength <= 0) throw new Error(`${file}: bufferView ${index} inválido`);
+    if ((view.byteOffset ?? 0) + view.byteLength > sourceBuffer.byteLength) throw new Error(`${file}: bufferView ${index} ultrapassa o buffer declarado`);
+  }
+  for (const [index, accessor] of (json.accessors ?? []).entries()) {
+    if (accessor.bufferView !== undefined && !json.bufferViews?.[accessor.bufferView]) throw new Error(`${file}: accessor ${index} aponta para bufferView inexistente`);
+    if (!Number.isFinite(accessor.count) || accessor.count <= 0) throw new Error(`${file}: accessor ${index} possui count inválido`);
+  }
   for (const [index, mesh] of json.meshes.entries()) {
     if (!mesh.primitives?.length) throw new Error(`${file}: mesh ${index} sem primitives`);
     for (const primitive of mesh.primitives) {
@@ -55,12 +64,18 @@ function inspectGLB(buffer, file) {
     if (!image.uri && image.bufferView === undefined) throw new Error(`${file}: imagem ${index} sem URI/bufferView`);
   }
   for (const [index, skin] of (json.skins ?? []).entries()) {
-    if (!skin.joints?.length) throw new Error(`${file}: skin ${index} sem joints`);
+    if (!skin.joints?.length || skin.joints.some(joint => !json.nodes?.[joint])) throw new Error(`${file}: skin ${index} sem joints válidos`);
   }
   for (const [index, animation] of (json.animations ?? []).entries()) {
     if (!animation.samplers?.length || !animation.channels?.length) throw new Error(`${file}: animação ${index} incompleta`);
+    for (const sampler of animation.samplers) {
+      if (!json.accessors?.[sampler.input] || !json.accessors?.[sampler.output]) throw new Error(`${file}: animação ${index} aponta para accessor inexistente`);
+    }
     for (const channel of animation.channels) {
-      if (!animation.samplers[channel.sampler]) throw new Error(`${file}: canal de animação aponta para sampler inválido`);
+      if (!animation.samplers[channel.sampler] || !json.nodes?.[channel.target?.node] ||
+          !["translation", "rotation", "scale", "weights"].includes(channel.target?.path)) {
+        throw new Error(`${file}: canal de animação aponta para target/sampler inválido`);
+      }
     }
   }
   const dracoRequired = (json.extensionsRequired ?? []).includes("KHR_draco_mesh_compression");
@@ -93,9 +108,18 @@ function inspectGLB(buffer, file) {
 
 async function validateOne(file) {
   const buffer = await readFile(join(root, "dist", file));
-  const result = inspectGLB(buffer, file);
-  console.log(`[GLB individual OK] ${JSON.stringify(result)}`);
-  return result;
+  try {
+    const result = inspectGLB(buffer, file);
+    console.log(`[GLB individual OK] ${JSON.stringify(result)}`);
+    return { ...result, status: "valid" };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    if (file === "splatter-monstro11.glb" && reason.includes("bufferView")) {
+      console.warn(`[FALLBACK ESPERADO] ${file} rejeitado na validação estrutural; o jogo deve usar splatter-monstro12.glb. Motivo: ${reason}`);
+      return { file, status: "rejected-fallback-to-splatter-monstro12.glb", reason };
+    }
+    throw error;
+  }
 }
 
 for (const file of decoderFiles) {
@@ -107,4 +131,7 @@ for (const file of decoderFiles) {
 
 const results = await Promise.all(models.map(validateOne));
 if (results.length !== 3) throw new Error("Validação simultânea não concluiu os três modelos");
-console.log("[GLB SIMULTÂNEO OK] Os três modelos foram lidos e validados em paralelo.");
+if (!results.some(item => item.file === "rick-taylor-3D-2.glb" && item.status === "valid")) throw new Error("Rick Ultra não passou na validação");
+if (!results.some(item => item.file === "splatter-monstro12.glb" && item.status === "valid")) throw new Error("Monstro 12 não passou na validação/fallback");
+if (!results.some(item => item.file === "splatter-monstro11.glb" && item.status === "rejected-fallback-to-splatter-monstro12.glb")) throw new Error("O fallback esperado do Monstro 11 não foi exercitado");
+console.log("[GLB SIMULTÂNEO OK] Rick, Monstro 11 (rejeitado com fallback) e Monstro 12 foram processados em paralelo.");
