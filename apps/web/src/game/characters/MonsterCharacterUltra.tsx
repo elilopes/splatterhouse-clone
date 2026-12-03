@@ -8,10 +8,7 @@ import MonsterProceduralCharacter, {
   type ProceduralMonsterKind,
 } from "./MonsterProceduralCharacter";
 
-const MONSTER_GLB_11_URL = "/splatter-monstro11.glb";
-const MONSTER_GLB_12_URL = "/splatter-monstro12.glb";
-let monster11Failed = false;
-let monster11Warned = false;
+const MONSTER_GLB_URL = "/splatter-monstro12.glb";
 
 function loadGltfWithDraco(url: string): Promise<GLTF> {
   return loadDracoGLTF(url).then((gltf) => {
@@ -31,22 +28,8 @@ function loadGltfWithDraco(url: string): Promise<GLTF> {
   });
 }
 
-function loadMonsterUltraGltf(kind: string): Promise<GLTF> {
-  const prefer11 = kind === "crawler" && !monster11Failed;
-  if (prefer11) {
-    return loadGltfWithDraco(MONSTER_GLB_11_URL).catch((err) => {
-      monster11Failed = true;
-      if (!monster11Warned) {
-        monster11Warned = true;
-        console.warn(
-          "[MonsterCharacterUltra] Falha no modelo /splatter-monstro11.glb; tentando fallback /splatter-monstro12.glb. Detalhes:",
-          err
-        );
-      }
-      return loadGltfWithDraco(MONSTER_GLB_12_URL);
-    });
-  }
-  return loadGltfWithDraco(MONSTER_GLB_12_URL);
+function loadMonsterUltraGltf(): Promise<GLTF> {
+  return loadGltfWithDraco(MONSTER_GLB_URL);
 }
 
 const MONSTER_BONE_NAMES = [
@@ -133,7 +116,7 @@ export default function MonsterCharacterUltra({
     let cancelled = false;
     let mountedMaterials: MaterialBackup[] = [];
 
-    loadMonsterUltraGltf(kind)
+    loadMonsterUltraGltf()
       .then((gltf) => {
         if (cancelled) return;
         try {
@@ -254,7 +237,7 @@ export default function MonsterCharacterUltra({
           setLoadFailed(false);
           onReadyRef.current?.();
         } catch (parseErr) {
-          console.warn(`[MonsterCharacterUltra] Falha na montagem do rig para ${kind === "crawler" && !monster11Failed ? MONSTER_GLB_11_URL : MONSTER_GLB_12_URL}; usando fallback procedural. Etapa: montagem do rig. Erro original:`, parseErr);
+          console.warn(`[MonsterCharacterUltra] Falha na montagem do rig para ${MONSTER_GLB_URL}; usando fallback procedural. Etapa: montagem do rig. Erro original:`, parseErr);
           if (cancelled) return;
           setLoadFailed(true);
           onReadyRef.current?.();
