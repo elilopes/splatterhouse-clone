@@ -264,6 +264,10 @@ async function loadUncached(url: string, strictSkeleton = true): Promise<GLTF> {
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("text/html")) {
+      throw new Error(`Arquivo GLB não encontrado no servidor (${url})`);
+    }
     buffer = normalizeLegacyGLB(await response.arrayBuffer(), url);
   } catch (error) { throw contextError(url, "download do GLB", error); }
 

@@ -8,7 +8,7 @@ import MonsterProceduralCharacter, {
   type ProceduralMonsterKind,
 } from "./MonsterProceduralCharacter";
 
-const MONSTER_GLB_URL = "/splatter-monstro12.glb";
+const DEFAULT_MONSTER_GLB_URL = "/splatter-monstro12.glb";
 
 function loadGltfWithDraco(url: string): Promise<GLTF> {
   return loadDracoGLTF(url, false).then((gltf) => {
@@ -29,8 +29,8 @@ function loadGltfWithDraco(url: string): Promise<GLTF> {
   });
 }
 
-function loadMonsterUltraGltf(): Promise<GLTF> {
-  return loadGltfWithDraco(MONSTER_GLB_URL);
+function loadMonsterUltraGltf(url: string): Promise<GLTF> {
+  return loadGltfWithDraco(url);
 }
 
 const MONSTER_BONE_NAMES = [
@@ -65,8 +65,11 @@ type MaterialBackup = {
 
 type TentacleJoint = {
   bone: THREE.Bone;
+  restPosition: THREE.Vector3;
   restQuaternion: THREE.Quaternion;
   bendAxis: THREE.Vector3;
+  isDropTentacle: boolean;
+  jointIndex: number;
   tipWeight: number;
 };
 
@@ -153,8 +156,11 @@ function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
 
       joints.push({
         bone,
+        restPosition: bone.position.clone(),
         restQuaternion: bone.quaternion.clone(),
         bendAxis,
+        isDropTentacle: /(drop|lower)/i.test(bone.name),
+        jointIndex: index,
         tipWeight: (index + 1) / candidate.chain.length,
       });
     });
@@ -238,6 +244,7 @@ function smoothPulse(value: number, start: number, peak: number, end: number): n
 
 type Props = {
   kind?: string;
+  modelUrl?: string;
   headless?: boolean;
   missingArm?: boolean;
   missingLeg?: boolean;
@@ -255,10 +262,12 @@ type Props = {
 
 const _tmpEuler = new THREE.Euler(0, 0, 0, "XYZ");
 const _tmpQuat = new THREE.Quaternion();
+const _attackQuat = new THREE.Quaternion();
 const _box = new THREE.Box3();
 const _boxSize = new THREE.Vector3();
 
 const BITE_DURATION = 0.72;
+const TENTACLE_ATTACK_DURATION = 0.96;
 const SPIT_DURATION = 0.88;
 
 function toProceduralKind(kind: string): ProceduralMonsterKind {
@@ -268,6 +277,7 @@ function toProceduralKind(kind: string): ProceduralMonsterKind {
 
 export default function MonsterCharacterUltra({
   kind = "crawler",
+  modelUrl = DEFAULT_MONSTER_GLB_URL,
   headless = false,
   missingArm = false,
   missingLeg = false,
@@ -282,11 +292,12 @@ export default function MonsterCharacterUltra({
   spitTrigger = 0,
   onReady,
 }: Props) {
+  const resolvedUrl = modelUrl || DEFAULT_MONSTER_GLB_URL;
   const groupRef = useRef<THREE.Group>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
 
-  const biteAnimRef = useRef({ lastTrigger: biteTrigger, elapsed: BITE_DURATION });
+  const biteAnimRef = useRef({ lastTrigger: biteTrigger, elapsed: TENTACLE_ATTACK_DURATION });
   const spitAnimRef = useRef({ lastTrigger: spitTrigger, elapsed: SPIT_DURATION });
 
   if (biteTrigger !== biteAnimRef.current.lastTrigger) {
@@ -318,7 +329,7 @@ export default function MonsterCharacterUltra({
     let mountedMaterials: MaterialBackup[] = [];
     let mountedSlimeVfx: SlimeVfxRig | null = null;
 
-    loadMonsterUltraGltf()
+    loadMonsterUltraGltf(resolvedUrl)
       .then((gltf) => {
         if (cancelled) return;
         try {
@@ -386,7 +397,7 @@ export default function MonsterCharacterUltra({
           clonedScene.scale.setScalar(scale);
           clonedScene.position.y = -_box.min.y * scale;
 
-          const spitAnchor = bones["MouthSpitSocket"] ?? bones["Neck"] ?? null;
+          const spitAnchor = bones["MouthSpitSocket"] ?? (bones["Jaw"] ? bones["Neck"] : null) ?? null;
           const slimeVfx = spitAnchor ? createSlimeMouthVfx(spitAnchor, unitScale) : null;
           mountedSlimeVfx = slimeVfx;
 
@@ -463,14 +474,14 @@ export default function MonsterCharacterUltra({
           setLoadFailed(false);
           onReadyRef.current?.();
         } catch (parseErr) {
-          console.warn(`[MonsterCharacterUltra] Falha na montagem do rig para ${MONSTER_GLB_URL}; usando fallback procedural. Etapa: montagem do rig. Erro original:`, parseErr);
+          console.warn(`[MonsterCharacterUltra] Falha na montagem do rig para ${resolvedUrl}; usando fallback procedural. Etapa: montagem do rig. Erro original:`, parseErr);
           if (cancelled) return;
           setLoadFailed(true);
           onReadyRef.current?.();
         }
       })
       .catch((err) => {
-        console.warn(`[MonsterCharacterUltra] Falha ao carregar modelo Ultra para ${MONSTER_GLB_URL}; usando fallback procedural. Etapa: carregamento/decodificação. Erro original:`, err);
+        console.warn(`[MonsterCharacterUltra] Falha ao carregar modelo Ultra para ${resolvedUrl}; usando fallback procedural. Etapa: carregamento/decodificação. Erro original:`, err);
         if (cancelled) return;
         setLoadFailed(true);
         onReadyRef.current?.();
@@ -491,7 +502,7 @@ export default function MonsterCharacterUltra({
         }
       }
     };
-  }, [kind]);
+  }, [kind, resolvedUrl]);
 
   useFrame((state, dt) => {
     const rig = rigRef.current;
@@ -502,37 +513,50 @@ export default function MonsterCharacterUltra({
     const pitchSign = facesMinusX ? 1 : facesPlusX ? -1 : 1;
     const sideYawRig = facesMinusX || facesPlusX;
 
-    // Advance bite & spit animation clocks
-    if (biteAnimRef.current.elapsed < BITE_DURATION) {
-      biteAnimRef.current.elapsed = Math.min(BITE_DURATION, biteAnimRef.current.elapsed + dt);
+    const hasMouthJaw = Boolean(bones["Jaw"]);
+    const attackDuration = hasMouthJaw ? BITE_DURATION : TENTACLE_ATTACK_DURATION;
+
+    // Advance bite/tentacle-attack & spit animation clocks
+    if (biteAnimRef.current.elapsed < attackDuration) {
+      biteAnimRef.current.elapsed = Math.min(attackDuration, biteAnimRef.current.elapsed + dt);
     }
     if (spitAnimRef.current.elapsed < SPIT_DURATION) {
       spitAnimRef.current.elapsed = Math.min(SPIT_DURATION, spitAnimRef.current.elapsed + dt);
     }
 
-    const biteActive = biteAnimRef.current.elapsed < BITE_DURATION;
+    const biteActive = biteAnimRef.current.elapsed < attackDuration;
     const spitActive = spitAnimRef.current.elapsed < SPIT_DURATION;
-    const biteP = biteActive ? biteAnimRef.current.elapsed / BITE_DURATION : 0;
+    const biteP = biteActive ? biteAnimRef.current.elapsed / attackDuration : 0;
     const spitP = spitActive ? spitAnimRef.current.elapsed / SPIT_DURATION : 0;
 
-    // Mouth bite & spit kinematics (in native -X forward space: +Z opens Jaw down, -Z opens UpperJaw up)
+    // Mouth bite & spit kinematics (or tentacle thrust torso lunge for jawless tentacle rigs)
     let jawOpenAngle = 0.08 + Math.sin(t * 0.7) * 0.07; // subtle breathing snarl
     let upperJawAngle = -0.02 - Math.max(0, Math.sin(t * 0.7)) * 0.03;
     let tongueCurl = Math.sin(t * 0.9) * 0.05;
     let mouthSpinePitch = 0;
     let mouthNeckPitch = 0;
 
+    let tentacleCoil = 0;
+    let tentacleThrust = 0;
+
     if (biteActive) {
-      const windup = smoothPulse(biteP, 0.0, 0.28, 0.44);
-      const snap = smoothPulse(biteP, 0.34, 0.50, 0.96);
-      jawOpenAngle = windup * 0.38 - snap * 0.07;
-      upperJawAngle = -windup * 0.14 + snap * 0.03;
-      tongueCurl = -windup * 0.14 + snap * 0.09;
-      mouthSpinePitch = -windup * 0.12 + snap * 0.16;
-      mouthNeckPitch = -windup * 0.12 + snap * 0.14;
+      if (hasMouthJaw) {
+        const windup = smoothPulse(biteP, 0.0, 0.28, 0.44);
+        const snap = smoothPulse(biteP, 0.34, 0.50, 0.96);
+        jawOpenAngle = windup * 0.38 - snap * 0.07;
+        upperJawAngle = -windup * 0.14 + snap * 0.03;
+        tongueCurl = -windup * 0.14 + snap * 0.09;
+        mouthSpinePitch = -windup * 0.12 + snap * 0.16;
+        mouthNeckPitch = -windup * 0.12 + snap * 0.14;
+      } else if (tentacleChains.length > 0 && !fallen && !pinned) {
+        tentacleCoil = smoothPulse(biteP, 0.0, 0.16, 0.30);
+        tentacleThrust = smoothPulse(biteP, 0.16, 0.42, 0.96);
+        mouthSpinePitch = -tentacleCoil * 0.08 + tentacleThrust * 0.22;
+        mouthNeckPitch = -tentacleCoil * 0.05 + tentacleThrust * 0.12;
+      }
     }
 
-    if (spitActive) {
+    if (spitActive && hasMouthJaw) {
       const inhale = smoothPulse(spitP, 0.0, 0.28, 0.46);
       const blast = smoothPulse(spitP, 0.26, 0.48, 0.96);
       const spitMouth = Math.max(inhale * 0.85, blast);
@@ -576,27 +600,57 @@ export default function MonsterCharacterUltra({
       }
     }
 
-    // Procedural tentacle cycle (for assets with explicit tentacle chains)
+    // Tentacle idle whip + forward stretch/retract attack (splatter-monstro01.glb)
     const tentacleTime = animation * 0.22;
     const extendPhase = THREE.MathUtils.euclideanModulo(tentacleTime + 1.4, 7.2) / 7.2;
     const whipPhase = THREE.MathUtils.euclideanModulo(tentacleTime + 3.1, 8.1) / 8.1;
     const extendPulse = smoothPulse(extendPhase, 0.05, 0.17, 0.43);
     const whipPulse = smoothPulse(whipPhase, 0.12, 0.17, 0.25);
+    const fwdAxis = facesPlusX ? 1 : -1;
 
     for (let chainIndex = 0; chainIndex < tentacleChains.length; chainIndex++) {
       const chain = tentacleChains[chainIndex];
       for (let jointIndex = 0; jointIndex < chain.joints.length; jointIndex++) {
         const joint = chain.joints[jointIndex];
         const weight = joint.tipWeight;
-        const idleSway = Math.sin(tentacleTime * 1.7 - chainIndex * 0.8 - jointIndex * 0.42) * 0.045;
-        const forwardReach = extendPulse * (0.10 + weight * 0.42);
+        const idleDamp = Math.max(0.15, 1 - Math.max(tentacleCoil, tentacleThrust) * 0.85);
+        const idleSway = Math.sin(tentacleTime * 1.7 - chainIndex * 0.8 - jointIndex * 0.42) * 0.055 * idleDamp;
+        const forwardReach = extendPulse * (0.08 + weight * 0.26) * idleDamp;
         const travelingWhip = whipPulse *
           Math.sin(tentacleTime * 24 - jointIndex * 1.45 - chainIndex * 0.55) *
-          (0.12 + weight * 0.82);
+          (0.10 + weight * 0.48) * idleDamp;
         const angle = idleSway + forwardReach + travelingWhip;
         joint.bone.quaternion.copy(joint.restQuaternion);
         _tmpQuat.setFromAxisAngle(joint.bendAxis, angle);
         joint.bone.quaternion.multiply(_tmpQuat);
+
+        if (tentacleThrust > 0.001 || tentacleCoil > 0.001) {
+          if (joint.isDropTentacle) {
+            const fwdStep = joint.jointIndex === 0 ? 0.0009 : joint.jointIndex === 1 ? 0.0012 : 0.0015;
+            const upStep = joint.jointIndex === 0 ? 0.0006 : joint.jointIndex === 1 ? 0.0005 : 0.0004;
+            joint.bone.position.set(
+              joint.restPosition.x + fwdAxis * (fwdStep * tentacleThrust - 0.00035 * tentacleCoil),
+              joint.restPosition.y + upStep * tentacleThrust,
+              joint.restPosition.z
+            );
+            _tmpEuler.set(0, 0, (-pitchSign) * (0.24 * tentacleThrust - 0.14 * tentacleCoil));
+            _attackQuat.setFromEuler(_tmpEuler);
+            joint.bone.quaternion.multiply(_attackQuat);
+          } else {
+            const fwdStep = joint.jointIndex === 0 ? 0.0011 : joint.jointIndex === 1 ? 0.0014 : 0.0017;
+            const backStep = joint.jointIndex === 0 ? 0.00045 : joint.jointIndex === 1 ? 0.0005 : 0.00035;
+            joint.bone.position.set(
+              joint.restPosition.x + fwdAxis * (fwdStep * tentacleThrust - backStep * tentacleCoil),
+              joint.restPosition.y,
+              joint.restPosition.z
+            );
+            _tmpEuler.set(0, 0, (-pitchSign) * (0.03 * tentacleThrust - 0.06 * tentacleCoil));
+            _attackQuat.setFromEuler(_tmpEuler);
+            joint.bone.quaternion.multiply(_attackQuat);
+          }
+        } else {
+          joint.bone.position.copy(joint.restPosition);
+        }
       }
     }
 

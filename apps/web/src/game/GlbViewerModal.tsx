@@ -6,8 +6,7 @@ import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loadDracoGLTF } from "./characters/DracoGLTFLoader";
 
 const AVAILABLE_GLB_FILES = [
-  { name: "Rick Taylor 3D (v1)", url: "/rick-taylor-3D.glb" },
-  { name: "Rick Taylor 3D (v2 - Ultra)", url: "/rick-taylor-3D-2.glb" },
+  { name: "Rick Taylor 3D (Ultra)", url: "/rick-taylor-3D-2.glb" },
   { name: "Monstro 01 (Tentáculos)", url: "/splatter-monstro01.glb" },
   { name: "Monstro 07", url: "/splatter-monstro07.glb" },
   { name: "Monstro 08", url: "/splatter-monstro08.glb" },
@@ -348,7 +347,7 @@ type Props = {
 };
 
 export default function GlbViewerModal({ isOpen, onClose }: Props) {
-  const [selectedUrl, setSelectedUrl] = useState(AVAILABLE_GLB_FILES[1].url);
+  const [selectedUrl, setSelectedUrl] = useState(AVAILABLE_GLB_FILES[0].url);
   const [stats, setStats] = useState<ModelStats | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
@@ -372,7 +371,7 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
         <div style={{ padding: "1rem 1.5rem", borderBottom: "1px solid #3c1f24", display: "flex", alignItems: "center", justifyContent: "space-between", background: "#21151a" }}>
           <div>
             <span style={{ fontSize: "0.75rem", letterSpacing: "2px", color: "#b84545", textTransform: "uppercase", fontWeight: "bold" }}>Visualizador 3D</span>
-            <h2 style={{ margin: 0, fontSize: "1.4rem", color: "#f7efe8", fontFamily: "serif" }}>Visualizador de Arquivos GLB com DRACO</h2>
+            <h2 style={{ margin: 0, fontSize: "1.4rem", color: "#f7efe8", fontFamily: "serif" }}>Visualizador de Arquivos GLB / DRACO</h2>
           </div>
           <button
             onClick={onClose}

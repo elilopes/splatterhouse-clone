@@ -474,6 +474,24 @@ function verifyDeformations(meshData, jointsArr, weightsArr, invBinds) {
       TentacleDropBase: { r: [-0.08, 0, -0.15] },
       TentacleDropMid: { r: [-0.12, 0, -0.20] },
     },
+    "Tentacle_ThrustAttack": {
+      Spine: { r: [0, 0, -0.09] },
+      Spine1: { r: [0, 0, -0.11] },
+      Spine2: { r: [0, 0, -0.10] },
+      Neck: { r: [0, 0, -0.06] },
+      TentacleLeftBase: { t: [0.0011, 0, 0.0003], r: [0, -0.06, 0.03] },
+      TentacleLeftMid: { t: [0.0014, 0, 0.0004], r: [0, -0.07, 0.03] },
+      TentacleLeftTip: { t: [0.0017, 0, 0.0003], r: [0, -0.04, 0.02] },
+      TentacleCenterBase: { t: [0.0011, 0, 0], r: [0, 0, 0.03] },
+      TentacleCenterMid: { t: [0.0014, 0, 0], r: [0, 0, 0.03] },
+      TentacleCenterTip: { t: [0.0017, 0, 0], r: [0, 0, 0.02] },
+      TentacleRightBase: { t: [0.0011, 0, -0.0003], r: [0, 0.06, 0.03] },
+      TentacleRightMid: { t: [0.0014, 0, -0.0004], r: [0, 0.07, 0.03] },
+      TentacleRightTip: { t: [0.0017, 0, -0.0003], r: [0, 0.04, 0.02] },
+      TentacleDropBase: { t: [0.0009, 0.0006, 0], r: [0, 0, 0.22] },
+      TentacleDropMid: { t: [0.0012, 0.0005, 0], r: [0, 0, 0.24] },
+      TentacleDropTip: { t: [0.0015, 0.0004, 0], r: [0, 0, 0.20] },
+    },
   };
 
   for (const [poseName, pose] of Object.entries(testPoses)) {
@@ -659,6 +677,120 @@ function buildAnimationClips() {
           eulers: [[0.08, 0, 0.08], [0, 0, 0.16], [-0.08, 0, 0.04], [0, 0, -0.06], [0.08, 0, 0.08]],
         },
       ],
+    },
+    {
+      name: "TentacleAttack",
+      duration: 0.96,
+      tracks: (() => {
+        const restT = (name) => {
+          const b = BONE_DEFS[BONE_INDEX[name]];
+          const p = b.parent >= 0 ? BONE_DEFS[b.parent].worldPos : [0, 0, 0];
+          return [b.worldPos[0] - p[0], b.worldPos[1] - p[1], b.worldPos[2] - p[2]];
+        };
+        const shiftT = (name, dx, dy, dz) => {
+          const r = restT(name);
+          return [r[0] + dx, r[1] + dy, r[2] + dz];
+        };
+        const times = [0, 0.18, 0.42, 0.56, 0.96];
+        return [
+          {
+            bone: "Spine", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, 0.06], [0, 0, -0.09], [0, 0, -0.08], [0, 0, 0]],
+          },
+          {
+            bone: "Spine1", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, 0.08], [0, 0, -0.11], [0, 0, -0.10], [0, 0, 0]],
+          },
+          {
+            bone: "Spine2", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, 0.07], [0, 0, -0.10], [0, 0, -0.08], [0, 0, 0]],
+          },
+          {
+            bone: "Neck", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, 0.05], [0, 0, -0.06], [0, 0, -0.05], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleLeftBase", path: "translation", times,
+            values: [restT("TentacleLeftBase"), shiftT("TentacleLeftBase", -0.0005, 0, -0.0002), shiftT("TentacleLeftBase", 0.0011, 0, 0.0003), shiftT("TentacleLeftBase", 0.0010, 0, 0.0002), restT("TentacleLeftBase")],
+          },
+          {
+            bone: "TentacleLeftBase", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0.06, -0.05], [0, -0.06, 0.03], [0, -0.05, 0.02], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleLeftMid", path: "translation", times,
+            values: [restT("TentacleLeftMid"), shiftT("TentacleLeftMid", -0.0005, 0, -0.0002), shiftT("TentacleLeftMid", 0.0014, 0, 0.0004), shiftT("TentacleLeftMid", 0.0012, 0, 0.0003), restT("TentacleLeftMid")],
+          },
+          {
+            bone: "TentacleLeftMid", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0.08, -0.06], [0, -0.07, 0.03], [0, -0.06, 0.02], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleLeftTip", path: "translation", times,
+            values: [restT("TentacleLeftTip"), shiftT("TentacleLeftTip", -0.0004, 0, -0.0002), shiftT("TentacleLeftTip", 0.0017, 0, 0.0003), shiftT("TentacleLeftTip", 0.0014, 0, 0.0002), restT("TentacleLeftTip")],
+          },
+          {
+            bone: "TentacleCenterBase", path: "translation", times,
+            values: [restT("TentacleCenterBase"), shiftT("TentacleCenterBase", -0.0005, 0, 0), shiftT("TentacleCenterBase", 0.0011, 0, 0), shiftT("TentacleCenterBase", 0.0010, 0, 0), restT("TentacleCenterBase")],
+          },
+          {
+            bone: "TentacleCenterBase", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, -0.06], [0, 0, 0.03], [0, 0, 0.02], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleCenterMid", path: "translation", times,
+            values: [restT("TentacleCenterMid"), shiftT("TentacleCenterMid", -0.0005, 0, 0), shiftT("TentacleCenterMid", 0.0014, 0, 0), shiftT("TentacleCenterMid", 0.0012, 0, 0), restT("TentacleCenterMid")],
+          },
+          {
+            bone: "TentacleCenterMid", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, -0.08], [0, 0, 0.03], [0, 0, 0.02], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleCenterTip", path: "translation", times,
+            values: [restT("TentacleCenterTip"), shiftT("TentacleCenterTip", -0.0004, 0, 0), shiftT("TentacleCenterTip", 0.0017, 0, 0), shiftT("TentacleCenterTip", 0.0014, 0, 0), restT("TentacleCenterTip")],
+          },
+          {
+            bone: "TentacleRightBase", path: "translation", times,
+            values: [restT("TentacleRightBase"), shiftT("TentacleRightBase", -0.0005, 0, 0.0002), shiftT("TentacleRightBase", 0.0011, 0, -0.0003), shiftT("TentacleRightBase", 0.0010, 0, -0.0002), restT("TentacleRightBase")],
+          },
+          {
+            bone: "TentacleRightBase", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, -0.06, -0.05], [0, 0.06, 0.03], [0, 0.05, 0.02], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleRightMid", path: "translation", times,
+            values: [restT("TentacleRightMid"), shiftT("TentacleRightMid", -0.0005, 0, 0.0002), shiftT("TentacleRightMid", 0.0014, 0, -0.0004), shiftT("TentacleRightMid", 0.0012, 0, -0.0003), restT("TentacleRightMid")],
+          },
+          {
+            bone: "TentacleRightMid", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, -0.08, -0.06], [0, 0.07, 0.03], [0, 0.06, 0.02], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleRightTip", path: "translation", times,
+            values: [restT("TentacleRightTip"), shiftT("TentacleRightTip", -0.0004, 0, 0.0002), shiftT("TentacleRightTip", 0.0017, 0, -0.0003), shiftT("TentacleRightTip", 0.0014, 0, -0.0002), restT("TentacleRightTip")],
+          },
+          {
+            bone: "TentacleDropBase", path: "translation", times,
+            values: [restT("TentacleDropBase"), shiftT("TentacleDropBase", -0.0004, 0, 0), shiftT("TentacleDropBase", 0.0009, 0.0006, 0), shiftT("TentacleDropBase", 0.0007, 0.0005, 0), restT("TentacleDropBase")],
+          },
+          {
+            bone: "TentacleDropBase", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, -0.12], [0, 0, 0.22], [0, 0, 0.18], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleDropMid", path: "translation", times,
+            values: [restT("TentacleDropMid"), shiftT("TentacleDropMid", -0.0004, 0, 0), shiftT("TentacleDropMid", 0.0012, 0.0005, 0), shiftT("TentacleDropMid", 0.0010, 0.0004, 0), restT("TentacleDropMid")],
+          },
+          {
+            bone: "TentacleDropMid", path: "rotation", times,
+            eulers: [[0, 0, 0], [0, 0, -0.15], [0, 0, 0.24], [0, 0, 0.20], [0, 0, 0]],
+          },
+          {
+            bone: "TentacleDropTip", path: "translation", times,
+            values: [restT("TentacleDropTip"), shiftT("TentacleDropTip", -0.0003, 0, 0), shiftT("TentacleDropTip", 0.0015, 0.0004, 0), shiftT("TentacleDropTip", 0.0012, 0.0003, 0), restT("TentacleDropTip")],
+          },
+        ];
+      })(),
     },
     {
       name: "TentacleWhip",
