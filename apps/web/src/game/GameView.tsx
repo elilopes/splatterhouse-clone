@@ -43,7 +43,7 @@ type BodyState = "alive" | "treeDrop" | "wallFlying" | "wallStuck" | "falling" |
 type EnemyState = {
   id:number; x:number; y:number; z:number; health:number; alive:boolean; kind:EnemyKind;
   knocked:number; vx:number; vy:number; vz:number; fall:number; animation:number;
-  activated:boolean; bodyState:BodyState; stickRot:number; targetZ:number; headless:boolean; severedArm:boolean; grabTimer:number; spitCooldown:number; spinTimer:number; spinCooldown:number; boss:boolean;
+  activated:boolean; bodyState:BodyState; stickRot:number; targetZ:number; headless:boolean; severedArm:boolean; grabTimer:number; spitCooldown:number; biteCooldown:number; biteTrigger:number; spitTrigger:number; spinTimer:number; spinCooldown:number; boss:boolean;
 };
 type SpitProjectile = {id:number;x:number;y:number;z:number;vx:number;vy:number;vz:number;age:number};
 type SpitSplash = {id:number;x:number;z:number;age:number};
@@ -68,7 +68,7 @@ type TpsHudState = {
 
 const makeEnemy = (id:number, x:number, z:number, kind:EnemyKind, animation:number, activated=false): EnemyState => ({
   id, x, y:0, z, health:kind==="crawler"?1:2, alive:true, kind, knocked:0,
-  vx:0, vy:0, vz:0, fall:0, animation, activated, bodyState:"alive", stickRot:0, targetZ:-1.72, headless:false, severedArm:false, grabTimer:0, spitCooldown:1.1+Math.random()*1.4, spinTimer:0, spinCooldown:3.5, boss:false
+  vx:0, vy:0, vz:0, fall:0, animation, activated, bodyState:"alive", stickRot:0, targetZ:-1.72, headless:false, severedArm:false, grabTimer:0, spitCooldown:1.1+Math.random()*1.4, biteCooldown:0, biteTrigger:0, spitTrigger:0, spinTimer:0, spinCooldown:3.5, boss:false
 });
 
 
@@ -2260,6 +2260,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
       e.animation+=dt*(e.kind==="crawler"?8:e.kind==="brute"?3.2:5);
       e.spitCooldown=Math.max(0,e.spitCooldown-dt);
+      e.biteCooldown=Math.max(0,e.biteCooldown-dt);
       e.spinCooldown=Math.max(0,e.spinCooldown-dt);
       if(e.knocked>0){
         e.knocked=Math.max(0,e.knocked-dt);e.x+=e.vx*dt;e.z+=e.vz*dt;
@@ -2356,9 +2357,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           const flight=0.82;
           const dirX=dx/Math.max(0.001,distance);
           const dirZ=dz/Math.max(0.001,distance);
-          const startX=e.x+(phase===7?dirX*0.85:Math.sign(dx)*0.22);
-          const startY=phase===7?groundYAt(e.z)+3.2:1.72;
-          const startZ=e.z+(phase===7?dirZ*0.85:Math.sign(dz)*0.22);
+          const mouthHeightOffset=e.kind==="crawler"?1.27:e.kind==="brute"?2.19:1.81;
+          const startX=e.x+(phase===7?dirX*0.85:dirX*0.42);
+          const startY=phase===7?groundYAt(e.z)+3.2:groundYAt(e.z)+mouthHeightOffset;
+          const startZ=e.z+(phase===7?dirZ*0.85:dirZ*0.42);
           const targetY=groundYAt(pz)+0.08;
           spitProjectiles.current.push({
             id:nextEffectId.current++,x:startX,y:startY,z:startZ,
@@ -2366,6 +2368,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             vz:(pz-startZ)/flight,age:0
           });
           e.spitCooldown=phase===3?2.95:phase===7?2.8:2.65;
+          e.spitTrigger+=1;
           setEnemyVersion(v=>v+1);
         }
       }
@@ -2388,6 +2391,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       group.position.x=e.x;group.position.z=e.z;
       const contactDistance=player.current?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
       const contactReach=phase===7&&e.boss?(e.spinTimer>0?2.15:1.38):1.12;
+      if(e.alive&&e.activated&&e.bodyState==="alive"&&e.knocked<=0&&e.biteCooldown<=0&&contactDistance<1.95){
+        e.biteTrigger+=1;
+        e.biteCooldown=1.35;
+        setEnemyVersion(v=>v+1);
+      }
       if(rickHitCooldown.current<=0&&e.alive&&e.activated&&e.bodyState==="alive"&&contactDistance<contactReach){
         damageRick();
         if(player.current){
@@ -2721,7 +2729,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     ))}
 
     {(characterMode!=="ultra"||ultraMonstersReady)&&enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,e.stickRot]:undefined} scale={e.boss?(phase===7?1.38:2.15):1}>
-      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>:characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
+      {phase===7&&e.boss?<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>:characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
       {e.boss&&phase!==7&&<group>
         <mesh position={[-0.42,0.52,0.2]} rotation={[0.2,0.3,0.4]}><boxGeometry args={[0.34,0.42,0.3]}/><meshStandardMaterial color="#6b4842" roughness={0.9}/></mesh>
         <mesh position={[0.46,0.78,-0.08]} rotation={[0.4,0.1,-0.3]}><boxGeometry args={[0.28,0.5,0.26]}/><meshStandardMaterial color="#8a6251" roughness={0.9}/></mesh>

@@ -11,18 +11,20 @@ import MonsterProceduralCharacter, {
 const MONSTER_GLB_URL = "/splatter-monstro12.glb";
 
 function loadGltfWithDraco(url: string): Promise<GLTF> {
-  // Monster 12 is delivered as a Draco-compressed static mesh (not a skinned rig).
-  // Keep skeleton validation disabled for this asset, but require renderable geometry.
   return loadDracoGLTF(url, false).then((gltf) => {
     let meshCount = 0;
+    let boneCount = 0;
     gltf.scene.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (mesh.isMesh && mesh.geometry?.attributes?.position) meshCount++;
+      if ((node as THREE.Bone).isBone) boneCount++;
     });
     if (meshCount === 0) {
       throw new Error(`[MonsterCharacterUltra] O GLB ${url} não contém nenhuma malha renderizável.`);
     }
-    console.info(`[MonsterCharacterUltra] Modelo carregado: ${url} (${meshCount} malha(s); rig esquelético não fornecido pelo GLB).`);
+    console.info(
+      `[MonsterCharacterUltra] Modelo carregado: ${url} (${meshCount} malha(s), ${boneCount} ossos, ${gltf.animations.length} animações).`
+    );
     return gltf;
   });
 }
@@ -38,6 +40,10 @@ const MONSTER_BONE_NAMES = [
   "Spine2",
   "Neck",
   "Head",
+  "UpperJaw",
+  "Jaw",
+  "Tongue",
+  "MouthSpitSocket",
   "LeftUpLeg",
   "LeftLeg",
   "LeftFoot",
@@ -68,8 +74,25 @@ type TentacleChain = {
   joints: TentacleJoint[];
 };
 
+type SlimeDropRef = {
+  mesh: THREE.Mesh;
+  delay: number;
+  speed: number;
+  arcY: number;
+  spreadZ: number;
+  baseScale: number;
+};
+
+type SlimeVfxRig = {
+  root: THREE.Group;
+  orb: THREE.Mesh;
+  stream: THREE.Mesh;
+  drops: SlimeDropRef[];
+  disposables: { dispose: () => void }[];
+};
+
 const TENTACLE_NAME_PATTERN = /(tentacle|tentaculo|tentáculo|tendril|appendage)/i;
-const LIMB_NAME_PATTERN = /(arm|hand|finger|leg|foot|toe|shoulder|clavicle|wrist|elbow)/i;
+const LIMB_NAME_PATTERN = /(arm|hand|finger|leg|foot|toe|shoulder|clavicle|wrist|elbow|jaw|tongue|mouth)/i;
 const BODY_BONE_PATTERN = /(hips?|pelvis|spine\d*|neck|head|root|armature)/i;
 
 function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
@@ -142,6 +165,69 @@ function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
   return chains;
 }
 
+function createSlimeMouthVfx(parentBone: THREE.Object3D, unitScale: number): SlimeVfxRig {
+  // Parent bone lives in native GLB units (rawHeight ~0.08), so convert world sizes via unitScale
+  const u = unitScale;
+  const root = new THREE.Group();
+  root.name = "MonsterSlimeMouthVfx";
+  root.visible = false;
+
+  const orbGeo = new THREE.SphereGeometry(0.095 * u, 14, 12);
+  const streamGeo = new THREE.CylinderGeometry(0.028 * u, 0.065 * u, 0.42 * u, 10);
+  streamGeo.rotateZ(Math.PI / 2);
+  const dropGeo = new THREE.SphereGeometry(0.055 * u, 10, 8);
+
+  const coreMat = new THREE.MeshPhysicalMaterial({
+    color: "#7be619",
+    emissive: "#388809",
+    emissiveIntensity: 0.75,
+    roughness: 0.14,
+    metalness: 0.02,
+    clearcoat: 1,
+    transparent: true,
+    opacity: 0.94,
+  });
+
+  const dropMat = new THREE.MeshStandardMaterial({
+    color: "#a8f22c",
+    emissive: "#4ca60e",
+    emissiveIntensity: 0.65,
+    roughness: 0.16,
+    transparent: true,
+    opacity: 0.92,
+  });
+
+  const orb = new THREE.Mesh(orbGeo, coreMat);
+  const stream = new THREE.Mesh(streamGeo, coreMat);
+  root.add(orb);
+  root.add(stream);
+
+  const dropConfigs = [
+    { delay: 0.24, speed: 1.55, arcY: 0.12, spreadZ: 0.0, baseScale: 1.05 },
+    { delay: 0.27, speed: 1.85, arcY: 0.18, spreadZ: 0.16, baseScale: 0.85 },
+    { delay: 0.29, speed: 1.72, arcY: 0.08, spreadZ: -0.15, baseScale: 0.82 },
+    { delay: 0.32, speed: 2.05, arcY: 0.14, spreadZ: 0.08, baseScale: 0.72 },
+    { delay: 0.35, speed: 1.42, arcY: -0.04, spreadZ: -0.09, baseScale: 0.78 },
+    { delay: 0.39, speed: 1.25, arcY: -0.10, spreadZ: 0.05, baseScale: 0.64 },
+  ];
+
+  const drops: SlimeDropRef[] = dropConfigs.map((cfg) => {
+    const mesh = new THREE.Mesh(dropGeo, dropMat);
+    root.add(mesh);
+    return { mesh, ...cfg };
+  });
+
+  parentBone.add(root);
+
+  return {
+    root,
+    orb,
+    stream,
+    drops,
+    disposables: [orbGeo, streamGeo, dropGeo, coreMat, dropMat],
+  };
+}
+
 function smoothPulse(value: number, start: number, peak: number, end: number): number {
   const riseT = THREE.MathUtils.clamp((value - start) / Math.max(0.0001, peak - start), 0, 1);
   const fallT = THREE.MathUtils.clamp((value - peak) / Math.max(0.0001, end - peak), 0, 1);
@@ -162,6 +248,8 @@ type Props = {
   moving?: boolean;
   fallen?: boolean;
   attackPulse?: number;
+  biteTrigger?: number;
+  spitTrigger?: number;
   onReady?: () => void;
 };
 
@@ -169,6 +257,9 @@ const _tmpEuler = new THREE.Euler(0, 0, 0, "XYZ");
 const _tmpQuat = new THREE.Quaternion();
 const _box = new THREE.Box3();
 const _boxSize = new THREE.Vector3();
+
+const BITE_DURATION = 0.72;
+const SPIT_DURATION = 0.88;
 
 function toProceduralKind(kind: string): ProceduralMonsterKind {
   if (kind === "brute" || kind === "spitter" || kind === "crawler") return kind;
@@ -187,11 +278,25 @@ export default function MonsterCharacterUltra({
   moving = false,
   fallen = false,
   attackPulse = 0,
+  biteTrigger = 0,
+  spitTrigger = 0,
   onReady,
 }: Props) {
   const groupRef = useRef<THREE.Group>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+
+  const biteAnimRef = useRef({ lastTrigger: biteTrigger, elapsed: BITE_DURATION });
+  const spitAnimRef = useRef({ lastTrigger: spitTrigger, elapsed: SPIT_DURATION });
+
+  if (biteTrigger !== biteAnimRef.current.lastTrigger) {
+    biteAnimRef.current.lastTrigger = biteTrigger;
+    if (biteTrigger > 0) biteAnimRef.current.elapsed = 0;
+  }
+  if (spitTrigger !== spitAnimRef.current.lastTrigger) {
+    spitAnimRef.current.lastTrigger = spitTrigger;
+    if (spitTrigger > 0) spitAnimRef.current.elapsed = 0;
+  }
 
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -202,12 +307,16 @@ export default function MonsterCharacterUltra({
     materials: MaterialBackup[];
     tentacleChains: TentacleChain[];
     headObj: THREE.Object3D | null;
+    slimeVfx: SlimeVfxRig | null;
+    facesMinusX: boolean;
     facesPlusX: boolean;
+    unitScale: number;
   } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     let mountedMaterials: MaterialBackup[] = [];
+    let mountedSlimeVfx: SlimeVfxRig | null = null;
 
     loadMonsterUltraGltf()
       .then((gltf) => {
@@ -239,16 +348,29 @@ export default function MonsterCharacterUltra({
             }
           });
 
-          // Detect rig orientation: splatter-monstro12.glb separates hips along Z and faces +X;
-          // rotate by -PI/2 around Y so +X forward maps to +Z (GameView's enemy forward axis).
+          // Detect rig orientation:
+          // splatter-monstro12.glb separates hips along Z and faces -X (toes/jaw point toward -X).
+          // Rotating by +PI/2 around Y maps -X forward -> +Z (GameView enemy forward axis).
           const lHip = bones["LeftUpLeg"];
           const rHip = bones["RightUpLeg"];
-          const facesPlusX =
+          const lToe = bones["LeftToeBase"];
+          const jawBone = bones["Jaw"];
+          const hipSeparatedZ =
             Boolean(lHip && rHip) &&
             Math.abs(lHip!.position.z - rHip!.position.z) >
               Math.abs(lHip!.position.x - rHip!.position.x);
+          const forwardPointsMinusX = lToe
+            ? lToe.position.x < 0
+            : jawBone
+              ? jawBone.position.x < 0
+              : true;
 
-          if (facesPlusX) {
+          const facesMinusX = hipSeparatedZ && forwardPointsMinusX;
+          const facesPlusX = hipSeparatedZ && !forwardPointsMinusX;
+
+          if (facesMinusX) {
+            clonedScene.rotation.y = Math.PI / 2;
+          } else if (facesPlusX) {
             clonedScene.rotation.y = -Math.PI / 2;
           }
           clonedScene.updateMatrixWorld(true);
@@ -256,12 +378,17 @@ export default function MonsterCharacterUltra({
 
           _box.setFromObject(clonedScene);
           _box.getSize(_boxSize);
-          const rawHeight = _boxSize.y > 0.05 ? _boxSize.y : 2.0;
+          const rawHeight = _boxSize.y > 0.01 ? _boxSize.y : 2.0;
           const targetHeight =
             kind === "brute" ? 2.85 : kind === "crawler" ? 1.65 : 2.35;
           const scale = targetHeight / rawHeight;
+          const unitScale = 1 / scale;
           clonedScene.scale.setScalar(scale);
           clonedScene.position.y = -_box.min.y * scale;
+
+          const spitAnchor = bones["MouthSpitSocket"] ?? bones["Neck"] ?? null;
+          const slimeVfx = spitAnchor ? createSlimeMouthVfx(spitAnchor, unitScale) : null;
+          mountedSlimeVfx = slimeVfx;
 
           const materials: MaterialBackup[] = [];
           const clonedMatMap = new Map<THREE.Material, THREE.Material>();
@@ -269,6 +396,7 @@ export default function MonsterCharacterUltra({
           clonedScene.traverse((child) => {
             if (!(child as THREE.Mesh).isMesh || !(child as THREE.Mesh).material) return;
             const mesh = child as THREE.Mesh;
+            if (mesh.name && /MonsterSlime/i.test(mesh.name)) return;
 
             const prepareMat = (src: THREE.Material) => {
               const existing = clonedMatMap.get(src);
@@ -326,7 +454,10 @@ export default function MonsterCharacterUltra({
             materials,
             tentacleChains,
             headObj,
+            slimeVfx,
+            facesMinusX,
             facesPlusX,
+            unitScale,
           };
 
           setLoadFailed(false);
@@ -354,17 +485,98 @@ export default function MonsterCharacterUltra({
       for (const mb of mountedMaterials) {
         mb.mat.dispose();
       }
+      if (mountedSlimeVfx) {
+        for (const item of mountedSlimeVfx.disposables) {
+          item.dispose();
+        }
+      }
     };
   }, [kind]);
 
-  useFrame((state) => {
+  useFrame((state, dt) => {
     const rig = rigRef.current;
     if (!rig) return;
 
-    const { bones, boneRest, materials, tentacleChains, headObj, facesPlusX } = rig;
+    const { bones, boneRest, materials, tentacleChains, headObj, slimeVfx, facesMinusX, facesPlusX, unitScale } = rig;
     const t = state.clock.elapsedTime * 5.2 + animation;
+    const pitchSign = facesMinusX ? 1 : facesPlusX ? -1 : 1;
+    const sideYawRig = facesMinusX || facesPlusX;
 
-    // Procedural tentacle cycle: a controlled forward reach followed by a fast traveling whip.
+    // Advance bite & spit animation clocks
+    if (biteAnimRef.current.elapsed < BITE_DURATION) {
+      biteAnimRef.current.elapsed = Math.min(BITE_DURATION, biteAnimRef.current.elapsed + dt);
+    }
+    if (spitAnimRef.current.elapsed < SPIT_DURATION) {
+      spitAnimRef.current.elapsed = Math.min(SPIT_DURATION, spitAnimRef.current.elapsed + dt);
+    }
+
+    const biteActive = biteAnimRef.current.elapsed < BITE_DURATION;
+    const spitActive = spitAnimRef.current.elapsed < SPIT_DURATION;
+    const biteP = biteActive ? biteAnimRef.current.elapsed / BITE_DURATION : 0;
+    const spitP = spitActive ? spitAnimRef.current.elapsed / SPIT_DURATION : 0;
+
+    // Mouth bite & spit kinematics (in native -X forward space: +Z opens Jaw down, -Z opens UpperJaw up)
+    let jawOpenAngle = 0.08 + Math.sin(t * 0.7) * 0.07; // subtle breathing snarl
+    let upperJawAngle = -0.02 - Math.max(0, Math.sin(t * 0.7)) * 0.03;
+    let tongueCurl = Math.sin(t * 0.9) * 0.05;
+    let mouthSpinePitch = 0;
+    let mouthNeckPitch = 0;
+
+    if (biteActive) {
+      const windup = smoothPulse(biteP, 0.0, 0.28, 0.44);
+      const snap = smoothPulse(biteP, 0.34, 0.50, 0.96);
+      jawOpenAngle = windup * 0.38 - snap * 0.07;
+      upperJawAngle = -windup * 0.14 + snap * 0.03;
+      tongueCurl = -windup * 0.14 + snap * 0.09;
+      mouthSpinePitch = -windup * 0.12 + snap * 0.16;
+      mouthNeckPitch = -windup * 0.12 + snap * 0.14;
+    }
+
+    if (spitActive) {
+      const inhale = smoothPulse(spitP, 0.0, 0.28, 0.46);
+      const blast = smoothPulse(spitP, 0.26, 0.48, 0.96);
+      const spitMouth = Math.max(inhale * 0.85, blast);
+      jawOpenAngle = Math.max(jawOpenAngle, spitMouth * 0.40);
+      upperJawAngle = Math.min(upperJawAngle, -spitMouth * 0.16);
+      tongueCurl = -spitMouth * 0.16;
+      mouthSpinePitch += -inhale * 0.16 + blast * 0.14;
+      mouthNeckPitch += -inhale * 0.14 + blast * 0.06;
+    }
+
+    // Update green slime ("gosma verde") VFX inside & firing out of MouthSpitSocket
+    if (slimeVfx) {
+      if (spitActive && spitP > 0.08 && spitP < 0.92 && !fallen && !pinned) {
+        slimeVfx.root.visible = true;
+        const orbGrow = smoothPulse(spitP, 0.08, 0.34, 0.62);
+        const fwdAxis = facesPlusX ? 1 : -1;
+        slimeVfx.orb.visible = orbGrow > 0.02;
+        slimeVfx.orb.scale.setScalar(0.35 + orbGrow * 0.95);
+        slimeVfx.orb.position.set(-fwdAxis * 0.06 * unitScale, 0, 0);
+
+        const streamPulse = smoothPulse(spitP, 0.28, 0.45, 0.72);
+        slimeVfx.stream.visible = streamPulse > 0.04;
+        slimeVfx.stream.scale.set(0.4 + streamPulse * 1.45, 0.4 + streamPulse * 0.7, 0.4 + streamPulse * 0.7);
+        slimeVfx.stream.position.set(fwdAxis * (0.16 + streamPulse * 0.26) * unitScale, -0.02 * streamPulse * unitScale, 0);
+
+        for (const drop of slimeVfx.drops) {
+          const dtDrop = (spitP - drop.delay) / 0.52;
+          if (dtDrop > 0 && dtDrop < 1) {
+            drop.mesh.visible = true;
+            const travel = dtDrop * drop.speed * unitScale;
+            const dropY = (drop.arcY * dtDrop - 0.58 * dtDrop * dtDrop) * unitScale;
+            const dropZ = drop.spreadZ * dtDrop * unitScale;
+            drop.mesh.position.set(fwdAxis * travel, dropY, dropZ);
+            drop.mesh.scale.setScalar(drop.baseScale * (1 - dtDrop * 0.45));
+          } else {
+            drop.mesh.visible = false;
+          }
+        }
+      } else {
+        slimeVfx.root.visible = false;
+      }
+    }
+
+    // Procedural tentacle cycle (for assets with explicit tentacle chains)
     const tentacleTime = animation * 0.22;
     const extendPhase = THREE.MathUtils.euclideanModulo(tentacleTime + 1.4, 7.2) / 7.2;
     const whipPhase = THREE.MathUtils.euclideanModulo(tentacleTime + 3.1, 8.1) / 8.1;
@@ -404,6 +616,10 @@ export default function MonsterCharacterUltra({
       if (attackPulse > 0) {
         mb.mat.emissive.set("#ff2a1a");
         mb.mat.emissiveIntensity = attackPulse * 1.1;
+      } else if (spitActive) {
+        const glow = smoothPulse(spitP, 0.08, 0.40, 0.85);
+        mb.mat.emissive.set("#4ca80c");
+        mb.mat.emissiveIntensity = glow * 0.35;
       } else {
         mb.mat.emissive.copy(mb.baseEmissive);
         mb.mat.emissiveIntensity = mb.baseEmissiveIntensity;
@@ -431,8 +647,8 @@ export default function MonsterCharacterUltra({
 
     if (fallen || pinned) {
       if (hips && restHips) {
-        hips.position.set(restHips.pos.x, restHips.pos.y - 0.32, restHips.pos.z);
-        _tmpEuler.set(facesPlusX ? 0 : Math.PI * 0.42, 0, facesPlusX ? -Math.PI * 0.42 : 0);
+        hips.position.set(restHips.pos.x, restHips.pos.y - 0.32 * unitScale, restHips.pos.z);
+        _tmpEuler.set(sideYawRig ? 0 : Math.PI * 0.42, 0, sideYawRig ? -Math.PI * 0.42 * pitchSign : 0);
         _tmpQuat.setFromEuler(_tmpEuler);
         hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
       }
@@ -440,7 +656,7 @@ export default function MonsterCharacterUltra({
     }
 
     if (hips && restHips) {
-      const bob = moving ? Math.abs(Math.sin(t * 2)) * 0.035 : Math.sin(t * 0.6) * 0.01;
+      const bob = (moving ? Math.abs(Math.sin(t * 2)) * 0.045 : Math.sin(t * 0.6) * 0.012) * unitScale;
       hips.position.set(restHips.pos.x, restHips.pos.y + bob, restHips.pos.z);
       const hipYaw = moving ? Math.sin(t) * 0.08 : 0;
       _tmpEuler.set(0, hipYaw, 0);
@@ -448,16 +664,16 @@ export default function MonsterCharacterUltra({
       hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
     }
 
-    // Serpentine torso sway & attack lunge
+    // Serpentine torso sway, attack lunge, bite & spit arch
     const spine = bones["Spine"];
     const restSpine = boneRest["Spine"];
     if (spine && restSpine) {
       const pitchForward = (moving ? 0.08 + Math.sin(t * 2) * 0.06 : Math.sin(t * 0.6) * 0.03) + attackPulse * 0.34;
       const sway = moving ? Math.sin(t) * 0.11 : Math.sin(t * 0.6) * 0.04;
       _tmpEuler.set(
-        facesPlusX ? sway : pitchForward,
+        sideYawRig ? sway : pitchForward,
         sway * 0.65,
-        facesPlusX ? -pitchForward : sway
+        sideYawRig ? pitchForward * pitchSign : sway
       );
       _tmpQuat.setFromEuler(_tmpEuler);
       spine.quaternion.copy(restSpine.quat).multiply(_tmpQuat);
@@ -468,11 +684,11 @@ export default function MonsterCharacterUltra({
     if (spine1 && restSpine1) {
       const phase = t - 0.45;
       const sway = moving ? Math.sin(phase) * 0.12 : Math.sin(phase * 0.6) * 0.045;
-      const lunge = attackPulse * 0.16;
+      const lunge = attackPulse * 0.16 + mouthSpinePitch;
       _tmpEuler.set(
-        facesPlusX ? sway : lunge,
+        sideYawRig ? sway : lunge,
         -sway * 0.55,
-        facesPlusX ? -lunge : sway
+        sideYawRig ? lunge * pitchSign : sway
       );
       _tmpQuat.setFromEuler(_tmpEuler);
       spine1.quaternion.copy(restSpine1.quat).multiply(_tmpQuat);
@@ -483,7 +699,8 @@ export default function MonsterCharacterUltra({
     if (spine2 && restSpine2) {
       const phase = t - 0.9;
       const sway = moving ? Math.sin(phase) * 0.1 : Math.sin(phase * 0.6) * 0.04;
-      _tmpEuler.set(facesPlusX ? sway : 0, -sway * 0.5, facesPlusX ? 0 : sway);
+      const lunge = mouthSpinePitch * 0.85;
+      _tmpEuler.set(sideYawRig ? sway : lunge, -sway * 0.5, sideYawRig ? lunge * pitchSign : sway);
       _tmpQuat.setFromEuler(_tmpEuler);
       spine2.quaternion.copy(restSpine2.quat).multiply(_tmpQuat);
     }
@@ -493,47 +710,73 @@ export default function MonsterCharacterUltra({
     if (neck && restNeck) {
       const phase = t - 1.25;
       const sway = moving ? Math.sin(phase) * 0.08 : Math.sin(phase * 0.6) * 0.035;
-      const lunge = attackPulse * 0.14;
-      _tmpEuler.set(facesPlusX ? -sway * 0.5 : lunge, sway * 0.4, facesPlusX ? -lunge : -sway * 0.5);
+      const lunge = attackPulse * 0.14 + mouthNeckPitch;
+      _tmpEuler.set(sideYawRig ? -sway * 0.5 : lunge, sway * 0.4, sideYawRig ? lunge * pitchSign : -sway * 0.5);
       _tmpQuat.setFromEuler(_tmpEuler);
       neck.quaternion.copy(restNeck.quat).multiply(_tmpQuat);
     }
 
-    // Leg stride cycle: +Z rotation swings legs along +X in splatter-monstro12.glb
-    const stride = moving && !missingLeg ? Math.sin(t) * 0.44 : 0;
-    const lKneeBend = moving && !missingLeg ? Math.max(0, Math.sin(t + 0.55)) * 0.52 : 0.06;
-    const rKneeBend = moving && !missingLeg ? Math.max(0, -Math.sin(t + 0.55)) * 0.52 : 0.06;
+    // Articulated Jaw, UpperJaw & Tongue
+    const upperJaw = bones["UpperJaw"];
+    const restUpperJaw = boneRest["UpperJaw"];
+    if (upperJaw && restUpperJaw) {
+      _tmpEuler.set(0, 0, upperJawAngle * pitchSign);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      upperJaw.quaternion.copy(restUpperJaw.quat).multiply(_tmpQuat);
+    }
+
+    const jaw = bones["Jaw"];
+    const restJaw = boneRest["Jaw"];
+    if (jaw && restJaw) {
+      _tmpEuler.set(0, 0, jawOpenAngle * pitchSign);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      jaw.quaternion.copy(restJaw.quat).multiply(_tmpQuat);
+    }
+
+    const tongue = bones["Tongue"];
+    const restTongue = boneRest["Tongue"];
+    if (tongue && restTongue) {
+      _tmpEuler.set(Math.sin(t * 1.4) * 0.04, 0, tongueCurl * pitchSign);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      tongue.quaternion.copy(restTongue.quat).multiply(_tmpQuat);
+    }
+
+    // Leg stride cycle:
+    // In -X forward native space: -Z swings thigh forward (-X), +Z bends shin backward (+X).
+    const stride = moving && !missingLeg ? Math.sin(t) * 0.42 : 0;
+    const lKneeBend = moving && !missingLeg ? Math.max(0, Math.sin(t + 0.55)) * 0.48 : 0.06;
+    const rKneeBend = moving && !missingLeg ? Math.max(0, -Math.sin(t + 0.55)) * 0.48 : 0.06;
 
     if (lUpLeg && restLUpLeg) {
-      _tmpEuler.set(facesPlusX ? 0 : stride, 0, facesPlusX ? stride : 0);
+      _tmpEuler.set(sideYawRig ? 0 : stride, 0, sideYawRig ? -stride * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       lUpLeg.quaternion.copy(restLUpLeg.quat).multiply(_tmpQuat);
     }
     if (lLeg && restLLeg) {
-      _tmpEuler.set(facesPlusX ? 0 : lKneeBend, 0, facesPlusX ? -lKneeBend : 0);
+      _tmpEuler.set(sideYawRig ? 0 : lKneeBend, 0, sideYawRig ? lKneeBend * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       lLeg.quaternion.copy(restLLeg.quat).multiply(_tmpQuat);
     }
     if (lFoot && restLFoot) {
       const lAnkle = -stride * 0.3 + lKneeBend * 0.4;
-      _tmpEuler.set(facesPlusX ? 0 : lAnkle, 0, facesPlusX ? lAnkle : 0);
+      _tmpEuler.set(sideYawRig ? 0 : lAnkle, 0, sideYawRig ? -lAnkle * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       lFoot.quaternion.copy(restLFoot.quat).multiply(_tmpQuat);
     }
 
     if (rUpLeg && restRUpLeg) {
-      _tmpEuler.set(facesPlusX ? 0 : -stride, 0, facesPlusX ? -stride : 0);
+      _tmpEuler.set(sideYawRig ? 0 : -stride, 0, sideYawRig ? stride * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       rUpLeg.quaternion.copy(restRUpLeg.quat).multiply(_tmpQuat);
     }
     if (rLeg && restRLeg) {
-      _tmpEuler.set(facesPlusX ? 0 : rKneeBend, 0, facesPlusX ? -rKneeBend : 0);
+      _tmpEuler.set(sideYawRig ? 0 : rKneeBend, 0, sideYawRig ? rKneeBend * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       rLeg.quaternion.copy(restRLeg.quat).multiply(_tmpQuat);
     }
     if (rFoot && restRFoot) {
       const rAnkle = stride * 0.3 + rKneeBend * 0.4;
-      _tmpEuler.set(facesPlusX ? 0 : rAnkle, 0, facesPlusX ? rAnkle : 0);
+      _tmpEuler.set(sideYawRig ? 0 : rAnkle, 0, sideYawRig ? -rAnkle * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       rFoot.quaternion.copy(restRFoot.quat).multiply(_tmpQuat);
     }
