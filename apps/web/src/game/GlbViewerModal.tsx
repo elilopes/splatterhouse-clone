@@ -8,11 +8,11 @@ import { loadDracoGLTF } from "./characters/DracoGLTFLoader";
 const AVAILABLE_GLB_FILES = [
   { name: "Rick Taylor 3D (v1)", url: "/rick-taylor-3D.glb" },
   { name: "Rick Taylor 3D (v2 - Ultra)", url: "/rick-taylor-3D-2.glb" },
+  { name: "Monstro 01 (Tentáculos)", url: "/splatter-monstro01.glb" },
   { name: "Monstro 07", url: "/splatter-monstro07.glb" },
   { name: "Monstro 08", url: "/splatter-monstro08.glb" },
   { name: "Monstro 09", url: "/splatter-monstro09.glb" },
   { name: "Monstro 10", url: "/splatter-monstro10.glb" },
-  { name: "Monstro 11 (Legado)", url: "/splatter-monstro11.glb" },
   { name: "Monstro 12 (Serpentino)", url: "/splatter-monstro12.glb" },
   { name: "Chefe 01", url: "/splatter-boss1.glb" },
   { name: "Chefe 04", url: "/splatter-boss4.glb" },
@@ -149,6 +149,7 @@ function ModelScene({
         let rHip: THREE.Object3D | null = null;
         let lToe: THREE.Object3D | null = null;
 
+        const clonedMatMap = new Map<THREE.Material, THREE.Material>();
         cloned.traverse((child) => {
           if ((child as THREE.Mesh).isMesh) {
             meshes++;
@@ -165,8 +166,25 @@ function ModelScene({
                 vertices += geo.attributes.position.count;
               }
             }
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            mats.forEach((m) => m && materialsSet.add(m));
+            const prepareViewerMat = (src: THREE.Material) => {
+              const cached = clonedMatMap.get(src);
+              if (cached) return cached;
+              const clonedMat = src.clone();
+              if (clonedMat instanceof THREE.MeshStandardMaterial) {
+                clonedMat.roughness = Math.max(clonedMat.roughness, 0.58);
+                clonedMat.metalness = Math.min(clonedMat.metalness, 0.22);
+                clonedMat.needsUpdate = true;
+              }
+              clonedMatMap.set(src, clonedMat);
+              return clonedMat;
+            };
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map((m) => (m ? prepareViewerMat(m) : m));
+              mesh.material.forEach((m) => m && materialsSet.add(m));
+            } else if (mesh.material) {
+              mesh.material = prepareViewerMat(mesh.material);
+              materialsSet.add(mesh.material);
+            }
           }
           if ((child as THREE.Bone).isBone) {
             bones++;
@@ -185,11 +203,12 @@ function ModelScene({
         const scale = 2.35 / maxDim;
         cloned.scale.setScalar(scale);
 
-        // Rotate -X facing models toward +Z camera front
+        // Rotate -X / +X facing models toward +Z camera front
         if (lHip && rHip && Math.abs((lHip as THREE.Object3D).position.z - (rHip as THREE.Object3D).position.z) > Math.abs((lHip as THREE.Object3D).position.x - (rHip as THREE.Object3D).position.x)) {
           const pointsMinusX = lToe ? (lToe as THREE.Object3D).position.x < 0 : false;
           cloned.rotation.y = pointsMinusX ? Math.PI / 2 : -Math.PI / 2;
         }
+        cloned.updateMatrixWorld(true);
 
         if (spitSocket) {
           mountedSlimeRig = createViewerSlimeRig(spitSocket, 1 / scale);
@@ -316,7 +335,7 @@ function ModelScene({
 
   return (
     <group ref={groupRef}>
-      <Center>
+      <Center key={url} cacheKey={url}>
         <primitive object={sceneObj} />
       </Center>
     </group>
@@ -450,9 +469,11 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
           {/* 3D Viewport */}
           <div style={{ flex: 1, position: "relative", background: "#0c080b" }}>
             <Canvas camera={{ position: [0, 1.5, 4.5], fov: 50 }}>
-              <ambientLight intensity={1.2} />
-              <directionalLight position={[5, 8, 5]} intensity={1.8} castShadow />
-              <directionalLight position={[-5, -2, -5]} intensity={0.5} />
+              <ambientLight intensity={1.35} />
+              <hemisphereLight args={["#ffe8dc", "#2a1620", 1.15]} />
+              <directionalLight position={[5, 8, 5]} intensity={1.9} castShadow />
+              <directionalLight position={[-5, 2, -5]} intensity={0.85} />
+              <directionalLight position={[0, 3, -6]} intensity={0.85} />
               <ModelScene
                 url={selectedUrl}
                 activeAnimation={activeAnimation}
