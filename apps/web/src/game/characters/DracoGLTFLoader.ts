@@ -151,10 +151,21 @@ function validateGLB(json: GLBJson, binaryLength: number, url: string): string[]
   if (json.asset?.version !== "2.0") fail("validação glTF", "asset.version deve ser 2.0");
   if (!json.meshes?.length) fail("validação de malhas", "Nenhuma malha encontrada");
   if (!json.materials?.length) fail("validação de materiais", "Nenhum material encontrado");
+  if (!json.skins?.length) fail("validação de esqueleto", "Os modelos Ultra exigem ao menos uma skin com joints.");
   const warnings: string[] = [];
   for (const [i, b] of (json.buffers ?? []).entries()) {
     if (!Number.isFinite(b.byteLength) || (b.byteLength ?? 0) <= 0) fail("validação de buffers", `Buffer ${i} possui byteLength inválido`);
     if (!b.uri && (b.byteLength ?? 0) > binaryLength) fail("validação de buffers", `Buffer ${i} excede o chunk BIN (${binaryLength} bytes)`);
+  }
+  for (const [i, view] of (json.bufferViews ?? []).entries()) {
+    const buffer = json.buffers?.[view.buffer ?? 0];
+    if (!buffer) fail("validação de bufferViews", `bufferView ${i} aponta para buffer inexistente`);
+    if (!Number.isFinite(view.byteLength) || (view.byteLength ?? 0) <= 0) fail("validação de bufferViews", `bufferView ${i} possui byteLength inválido`);
+    if ((view.byteOffset ?? 0) + (view.byteLength ?? 0) > (buffer.byteLength ?? 0)) fail("validação de bufferViews", `bufferView ${i} ultrapassa o buffer declarado`);
+  }
+  for (const [i, accessor] of (json.accessors ?? []).entries()) {
+    if (accessor.bufferView !== undefined && !json.bufferViews?.[accessor.bufferView]) fail("validação de accessors", `Accessor ${i} aponta para bufferView inexistente`);
+    if (!Number.isFinite(accessor.count) || (accessor.count ?? 0) <= 0) fail("validação de accessors", `Accessor ${i} possui count inválido`);
   }
   for (const [i, mesh] of json.meshes.entries()) {
     if (!mesh.primitives?.length) fail("validação de malhas", `Malha ${i} não possui primitives`);
@@ -165,20 +176,26 @@ function validateGLB(json: GLBJson, binaryLength: number, url: string): string[]
     }
   }
   for (const [i, texture] of (json.textures ?? []).entries()) {
-    if (texture.source !== undefined && !json.images?.[texture.source]) fail("validação de texturas", `Textura ${i} aponta para imagem inexistente`);
+    const source = texture.source ?? (texture.extensions?.KHR_texture_basisu as { source?: number } | undefined)?.source;
+    if (source === undefined || !json.images?.[source]) fail("validação de texturas", `Textura ${i} aponta para imagem inexistente`);
   }
   for (const [i, image] of (json.images ?? []).entries()) {
     if (!image.uri && image.bufferView === undefined) fail("validação de imagens", `Imagem ${i} não possui URI nem bufferView`);
   }
   for (const [i, skin] of (json.skins ?? []).entries()) {
     if (!skin.joints?.length) fail("validação de esqueleto", `Skin ${i} não possui joints`);
+    for (const joint of skin.joints) if (!json.nodes?.[joint]) fail("validação de esqueleto", `Skin ${i} aponta para node inexistente (${joint})`);
     if (skin.inverseBindMatrices !== undefined && !json.accessors?.[skin.inverseBindMatrices]) fail("validação de esqueleto", `Skin ${i} possui inverseBindMatrices inválido`);
   }
   for (const [i, animation] of (json.animations ?? []).entries()) {
     if (!animation.samplers?.length || !animation.channels?.length) fail("validação de animações", `Animação ${i} sem samplers ou channels`);
+    for (const sampler of animation.samplers) {
+      if (sampler.input === undefined || !json.accessors?.[sampler.input] || sampler.output === undefined || !json.accessors?.[sampler.output]) fail("validação de animações", `Animação ${i} possui sampler com accessor inexistente`);
+    }
     for (const channel of animation.channels) {
       if (channel.sampler === undefined || !animation.samplers[channel.sampler]) fail("validação de animações", `Canal da animação ${i} aponta para sampler inexistente`);
-      if (channel.target?.node !== undefined && !json.nodes?.[channel.target.node]) fail("validação de animações", `Canal da animação ${i} aponta para node inexistente`);
+      if (channel.target?.node === undefined || !json.nodes?.[channel.target.node]) fail("validação de animações", `Canal da animação ${i} aponta para node inexistente`);
+      if (!["translation", "rotation", "scale", "weights"].includes(channel.target.path ?? "")) fail("validação de animações", `Canal da animação ${i} possui target.path inválido`);
     }
   }
   if (!json.skins?.length) warnings.push("GLB não declara skins/esqueleto; confirmar se o rig é montado proceduralmente.");
