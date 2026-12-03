@@ -48,7 +48,7 @@ function inspectGLB(buffer, file) {
     }
   }
   for (const [index, texture] of (json.textures ?? []).entries()) {
-    const source = texture.source ?? texture.extensions?.KHR_texture_basisu?.source;
+    const source = texture.source ?? texture.extensions?.KHR_texture_basisu?.source ?? texture.extensions?.EXT_texture_webp?.source;
     if (source !== undefined && !json.images?.[source]) throw new Error(`${file}: textura ${index} aponta para imagem inexistente`);
   }
   for (const [index, image] of (json.images ?? []).entries()) {
