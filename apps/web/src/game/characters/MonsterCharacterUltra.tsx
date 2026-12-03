@@ -14,7 +14,21 @@ let monster11Failed = false;
 let monster11Warned = false;
 
 function loadGltfWithDraco(url: string): Promise<GLTF> {
-  return loadDracoGLTF(url);
+  return loadDracoGLTF(url).then((gltf) => {
+    const found = new Set<string>();
+    let hasSkinnedMesh = false;
+    gltf.scene.traverse((node) => {
+      if (node.name) found.add(node.name);
+      const mesh = node as THREE.SkinnedMesh;
+      if (mesh.isSkinnedMesh && mesh.skeleton?.bones?.length) hasSkinnedMesh = true;
+    });
+    const requiredBones = ["Hips", "Spine", "Head", "LeftUpLeg", "RightUpLeg"];
+    const missingBones = requiredBones.filter((name) => !found.has(name));
+    if (!hasSkinnedMesh || missingBones.length) {
+      throw new Error(`[MonsterCharacterUltra] Validação do rig falhou para ${url}. SkinnedMesh válido: ${hasSkinnedMesh}. Ossos ausentes: ${missingBones.join(", ") || "nenhum"}.`);
+    }
+    return gltf;
+  });
 }
 
 function loadMonsterUltraGltf(kind: string): Promise<GLTF> {
