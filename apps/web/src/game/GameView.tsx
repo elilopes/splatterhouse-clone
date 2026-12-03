@@ -1580,7 +1580,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   useFrame((_,dt)=>{
     const nearSecretCabinet=phase===2&&!secretGardenOpen.current&&!!player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<3.2;
     if(secretCabinetHintVisible.current!==nearSecretCabinet){secretCabinetHintVisible.current=nearSecretCabinet;setShowSecretCabinetHint(nearSecretCabinet);}
-    if(!rickVisibleSent.current&&player.current&&player.current.visible&&ultraReadyRef.current&&(phase!==3||camera===perspCamRef)){
+    // Phase readiness depends on the character load/fallback callback, never on render visibility or camera selection.
+    if(!rickVisibleSent.current&&player.current&&ultraReadyRef.current){
       rickReadyFrames.current+=1;
       if(rickReadyFrames.current>=3){
         rickVisibleSent.current=true;
