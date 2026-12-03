@@ -182,6 +182,7 @@ function validateGLB(json: GLBJson, binaryLength: number, url: string): string[]
   }
   for (const [i, image] of (json.images ?? []).entries()) {
     if (!image.uri && image.bufferView === undefined) fail("validação de imagens", `Imagem ${i} não possui URI nem bufferView`);
+    if (image.bufferView !== undefined && !json.bufferViews?.[image.bufferView]) fail("validação de imagens", `Imagem ${i} aponta para bufferView inexistente`);
   }
   for (const [i, skin] of (json.skins ?? []).entries()) {
     if (!skin.joints?.length) fail("validação de esqueleto", `Skin ${i} não possui joints`);
