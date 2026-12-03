@@ -1,39 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadDracoGLTF } from "./DracoGLTFLoader";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { RickMotion, RickWeaponId } from "./RickTaylorCharacter";
 import RickTaylorCharacter from "./RickTaylorCharacter";
 
 const ULTRA_GLB_URL = "/rick-taylor-3D-2.glb";
 const ULTRA_SCALE = 2.45;
-const DRACO_DECODER_PATH = "/draco/";
-
-let sharedDracoLoader: DRACOLoader | null = null;
-let cachedGltfPromise: Promise<GLTF> | null = null;
-
-function getDracoLoader(): DRACOLoader {
-  if (!sharedDracoLoader) {
-    sharedDracoLoader = new DRACOLoader();
-    sharedDracoLoader.setDecoderPath(DRACO_DECODER_PATH);
-    sharedDracoLoader.preload();
-  }
-  return sharedDracoLoader;
-}
-
-function loadRickUltraGltf(): Promise<GLTF> {
-  if (!cachedGltfPromise) {
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(getDracoLoader());
-    cachedGltfPromise = loader.loadAsync(ULTRA_GLB_URL).catch((err) => {
-      cachedGltfPromise = null;
-      throw err;
-    });
-  }
-  return cachedGltfPromise;
-}
+function loadRickUltraGltf(): Promise<GLTF> {\n  return loadDracoGLTF(ULTRA_GLB_URL);\n}
 
 const BONE_NAMES = [
   "Hips",
