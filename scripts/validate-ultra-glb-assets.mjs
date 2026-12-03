@@ -62,6 +62,7 @@ function inspectGLB(buffer, file) {
   }
   for (const [index, image] of (json.images ?? []).entries()) {
     if (!image.uri && image.bufferView === undefined) throw new Error(`${file}: imagem ${index} sem URI/bufferView`);
+    if (image.bufferView !== undefined && !json.bufferViews?.[image.bufferView]) throw new Error(`${file}: imagem ${index} aponta para bufferView inexistente`);
   }
   for (const [index, skin] of (json.skins ?? []).entries()) {
     if (!skin.joints?.length || skin.joints.some(joint => !json.nodes?.[joint])) throw new Error(`${file}: skin ${index} sem joints válidos`);
