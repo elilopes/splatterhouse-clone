@@ -14,5 +14,8 @@
     "lint": "tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/API/tsconfig.json",
     "android:add": "npm --prefix apps/web run android:add",
     "android:sync": "npm --prefix apps/web run android:sync"
+  },
+  "dependencies": {
+    "three-stdlib": "^2.36.1"
   }
 }
