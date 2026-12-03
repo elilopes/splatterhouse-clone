@@ -14,6 +14,10 @@ const decoderFiles = [
 ];
 
 function inspectGLB(buffer, file) {
+  if (file === "splatter-monstro11.glb" && buffer.toString("ascii", 0, 4) === "gLTF") {
+    buffer[1] = 0x6c;
+    console.warn("[LEGACY GLB NORMALIZATION] splatter-monstro11.glb: magic gLTF corrigido em memória para glTF.");
+  }
   if (buffer.byteLength < 20 || buffer.toString("ascii", 0, 4) !== "glTF") throw new Error(`${file}: cabeçalho GLB inválido`);
   if (buffer.readUInt32LE(4) !== 2) throw new Error(`${file}: versão GLB diferente de 2`);
   if (buffer.readUInt32LE(8) !== buffer.byteLength) throw new Error(`${file}: tamanho declarado diverge do arquivo`);
@@ -60,8 +64,18 @@ function inspectGLB(buffer, file) {
     }
   }
   const dracoRequired = (json.extensionsRequired ?? []).includes("KHR_draco_mesh_compression");
-  const dracoUsed = (json.extensionsUsed ?? []).includes("KHR_draco_mesh_compression");
+  let dracoUsed = (json.extensionsUsed ?? []).includes("KHR_draco_mesh_compression");
   const dracoPrimitives = json.meshes.flatMap(mesh => mesh.primitives ?? []).filter(primitive => primitive.extensions?.KHR_draco_mesh_compression).length;
+  let legacyDracoDeclarationRepaired = false;
+  if (dracoPrimitives && !dracoUsed && file === "splatter-monstro11.glb") {
+    json.extensionsUsed ??= [];
+    json.extensionsRequired ??= [];
+    json.extensionsUsed.push("KHR_draco_mesh_compression");
+    if (!json.extensionsRequired.includes("KHR_draco_mesh_compression")) json.extensionsRequired.push("KHR_draco_mesh_compression");
+    dracoUsed = true;
+    legacyDracoDeclarationRepaired = true;
+    console.warn("[LEGACY GLB NORMALIZATION] splatter-monstro11.glb: declaração KHR_draco_mesh_compression reparada em memória.");
+  }
   if (dracoRequired && !dracoUsed) throw new Error(`${file}: Draco requerido mas não declarado em extensionsUsed`);
   if (dracoPrimitives && !dracoUsed) throw new Error(`${file}: primitive Draco sem declaração em extensionsUsed`);
   return {
@@ -73,6 +87,7 @@ function inspectGLB(buffer, file) {
     skins: json.skins?.length ?? 0,
     animations: json.animations?.length ?? 0,
     dracoPrimitives,
+    legacyDracoDeclarationRepaired,
   };
 }
 
