@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadDracoGLTF } from "./DracoGLTFLoader";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import MonsterProceduralCharacter, {
   type ProceduralMonsterKind,
@@ -10,36 +10,11 @@ import MonsterProceduralCharacter, {
 
 const MONSTER_GLB_11_URL = "/splatter-monstro11.glb";
 const MONSTER_GLB_12_URL = "/splatter-monstro12.glb";
-const DRACO_DECODER_PATH = "/draco/";
-
-let sharedDracoLoader: DRACOLoader | null = null;
-const cachedMonsterGltfMap = new Map<string, Promise<GLTF>>();
 let monster11Failed = false;
 let monster11Warned = false;
 
-function getDracoLoader(): DRACOLoader {
-  if (!sharedDracoLoader) {
-    sharedDracoLoader = new DRACOLoader();
-    sharedDracoLoader.setDecoderPath(DRACO_DECODER_PATH);
-    sharedDracoLoader.preload();
-  }
-  return sharedDracoLoader;
-}
-
 function loadGltfWithDraco(url: string): Promise<GLTF> {
-  const existing = cachedMonsterGltfMap.get(url);
-  if (existing) return existing;
-
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(getDracoLoader());
-
-  const promise = loader.loadAsync(url).catch((err) => {
-    cachedMonsterGltfMap.delete(url);
-    throw err;
-  });
-
-  cachedMonsterGltfMap.set(url, promise);
-  return promise;
+  return loadDracoGLTF(url);
 }
 
 function loadMonsterUltraGltf(kind: string): Promise<GLTF> {
@@ -50,7 +25,7 @@ function loadMonsterUltraGltf(kind: string): Promise<GLTF> {
       if (!monster11Warned) {
         monster11Warned = true;
         console.warn(
-          "Falha ao decodificar splatter-monstro11.glb via DRACOLoader; usando splatter-monstro12.glb:",
+          "[MonsterCharacterUltra] Falha no modelo /splatter-monstro11.glb; tentando fallback /splatter-monstro12.glb. Detalhes:",
           err
         );
       }
@@ -265,14 +240,14 @@ export default function MonsterCharacterUltra({
           setLoadFailed(false);
           onReadyRef.current?.();
         } catch (parseErr) {
-          console.warn("Erro ao processar malha 3D ultra do monstro, usando fallback procedural:", parseErr);
+          console.warn(`[MonsterCharacterUltra] Falha na montagem do rig para ${kind === "crawler" && !monster11Failed ? MONSTER_GLB_11_URL : MONSTER_GLB_12_URL}; usando fallback procedural. Etapa: montagem do rig. Erro original:`, parseErr);
           if (cancelled) return;
           setLoadFailed(true);
           onReadyRef.current?.();
         }
       })
       .catch((err) => {
-        console.warn("Falha ao carregar modelo 3D ultra do monstro; usando fallback procedural:", err);
+        console.warn(`[MonsterCharacterUltra] Falha ao carregar modelo Ultra para ${kind === "crawler" && !monster11Failed ? MONSTER_GLB_11_URL : MONSTER_GLB_12_URL}; usando fallback procedural. Etapa: carregamento/decodificação. Erro original:`, err);
         if (cancelled) return;
         setLoadFailed(true);
         onReadyRef.current?.();
