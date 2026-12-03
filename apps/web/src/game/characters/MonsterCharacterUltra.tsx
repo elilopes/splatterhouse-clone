@@ -11,19 +11,18 @@ import MonsterProceduralCharacter, {
 const MONSTER_GLB_URL = "/splatter-monstro12.glb";
 
 function loadGltfWithDraco(url: string): Promise<GLTF> {
-  return loadDracoGLTF(url).then((gltf) => {
-    const found = new Set<string>();
-    let hasSkinnedMesh = false;
+  // Monster 12 is delivered as a Draco-compressed static mesh (not a skinned rig).
+  // Keep skeleton validation disabled for this asset, but require renderable geometry.
+  return loadDracoGLTF(url, false).then((gltf) => {
+    let meshCount = 0;
     gltf.scene.traverse((node) => {
-      if (node.name) found.add(node.name);
-      const mesh = node as THREE.SkinnedMesh;
-      if (mesh.isSkinnedMesh && mesh.skeleton?.bones?.length) hasSkinnedMesh = true;
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry?.attributes?.position) meshCount++;
     });
-    const requiredBones = ["Hips", "Spine", "Head", "LeftUpLeg", "RightUpLeg"];
-    const missingBones = requiredBones.filter((name) => !found.has(name));
-    if (!hasSkinnedMesh || missingBones.length) {
-      throw new Error(`[MonsterCharacterUltra] Validação do rig falhou para ${url}. SkinnedMesh válido: ${hasSkinnedMesh}. Ossos ausentes: ${missingBones.join(", ") || "nenhum"}.`);
+    if (meshCount === 0) {
+      throw new Error(`[MonsterCharacterUltra] O GLB ${url} não contém nenhuma malha renderizável.`);
     }
+    console.info(`[MonsterCharacterUltra] Modelo carregado: ${url} (${meshCount} malha(s); rig esquelético não fornecido pelo GLB).`);
     return gltf;
   });
 }
