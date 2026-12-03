@@ -5,6 +5,7 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 const DRACO_DECODER_PATH = "/draco/";
 const gltfCache = new Map<string, Promise<GLTF>>();
 let dracoLoader: DRACOLoader | null = null;
+let decoderAssetsPromise: Promise<void> | null = null;
 
 type GLBJson = {
   asset?: { version?: string };
@@ -44,7 +45,7 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
 
   const view = new DataView(normalized.buffer, normalized.byteOffset, normalized.byteLength);
   if (normalized.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) {
-    return changed ? normalized.buffer : buffer;
+    return changed ? normalized.buffer as ArrayBuffer : buffer;
   }
 
   const chunks: Array<{ type: number; data: Uint8Array }> = [];
@@ -101,7 +102,7 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
     offset += length;
   }
 
-  if (!changed || jsonIndex < 0) return normalized.buffer;
+  if (!changed || jsonIndex < 0) return normalized.buffer as ArrayBuffer;
   const totalLength = 12 + chunks.reduce((sum, chunk) => sum + 8 + chunk.data.byteLength, 0);
   const output = new Uint8Array(totalLength);
   const outputView = new DataView(output.buffer);
@@ -117,7 +118,7 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
     cursor += chunk.data.byteLength;
   }
   console.info(`[DracoGLTFLoader] ${url}: normalização de compatibilidade GLB concluída.`);
-  return output.buffer;
+  return output.buffer as ArrayBuffer;
 }
 
 function getGLBJson(buffer: ArrayBuffer, url: string): { json: GLBJson; binaryLength: number } {
@@ -186,13 +187,21 @@ function validateGLB(json: GLBJson, binaryLength: number, url: string): string[]
 }
 
 async function verifyDecoderAssets(url: string): Promise<void> {
-  const files = ["draco_wasm_wrapper.js", "draco_decoder.wasm", "draco_decoder.js"];
-  const results = await Promise.all(files.map(async (file) => {
-    const response = await fetch(`${DRACO_DECODER_PATH}${file}`, { method: "GET", cache: "no-cache" });
-    if (!response.ok) throw new Error(`Decoder ausente em ${DRACO_DECODER_PATH}${file} (HTTP ${response.status})`);
-    return file;
-  }));
-  if (results.length !== files.length) throw contextError(url, "verificação dos arquivos do decoder Draco", new Error("Nem todos os arquivos do decoder foram publicados"));
+  if (!decoderAssetsPromise) {
+    const files = ["draco_wasm_wrapper.js", "draco_decoder.wasm", "draco_decoder.js"];
+    decoderAssetsPromise = Promise.all(files.map(async (file) => {
+      const response = await fetch(`${DRACO_DECODER_PATH}${file}`, { method: "GET", cache: "no-cache" });
+      if (!response.ok) throw new Error(`Decoder ausente em ${DRACO_DECODER_PATH}${file} (HTTP ${response.status})`);
+      return file;
+    })).then((results) => {
+      if (results.length !== files.length) throw new Error("Nem todos os arquivos do decoder foram publicados");
+    }).catch((error) => {
+      decoderAssetsPromise = null;
+      throw error;
+    });
+  }
+  try { await decoderAssetsPromise; }
+  catch (error) { throw contextError(url, "verificação/publicação dos arquivos do decoder Draco", error); }
 }
 
 function getDracoLoader(): DRACOLoader {
