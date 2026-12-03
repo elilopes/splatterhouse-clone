@@ -27,6 +27,99 @@ function contextError(url: string, stage: string, error: unknown): Error {
   return new Error(`[DracoGLTFLoader] ${stage} falhou para "${url}". Erro original: ${original}`, { cause: error });
 }
 
+function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
+  const source = new Uint8Array(buffer);
+  const isLegacyMonster11 = url.endsWith("/splatter-monstro11.glb");
+  let normalized = source.slice();
+  let changed = false;
+
+  // The checked-in Monster 11 asset has a one-byte case typo in the GLB magic ("gLTF").
+  // Repair only this known asset; all other invalid headers remain hard failures.
+  if (isLegacyMonster11 && normalized[0] === 0x67 && normalized[1] === 0x4c &&
+      normalized[2] === 0x54 && normalized[3] === 0x46) {
+    normalized[1] = 0x6c;
+    changed = true;
+    console.warn(`[DracoGLTFLoader] ${url}: corrigido em memória o byte 1 do magic GLB legado ("gLTF" → "glTF").`);
+  }
+
+  const view = new DataView(normalized.buffer, normalized.byteOffset, normalized.byteLength);
+  if (normalized.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) {
+    return changed ? normalized.buffer : buffer;
+  }
+
+  const chunks: Array<{ type: number; data: Uint8Array }> = [];
+  let offset = 12;
+  let jsonIndex = -1;
+  while (offset + 8 <= normalized.byteLength) {
+    const length = view.getUint32(offset, true);
+    const type = view.getUint32(offset + 4, true);
+    offset += 8;
+    if (offset + length > normalized.byteLength) return changed ? normalized.buffer : buffer;
+    const data = normalized.slice(offset, offset + length);
+    if (type === 0x4e4f534a) {
+      jsonIndex = chunks.length;
+      try {
+        const json = JSON.parse(new TextDecoder().decode(data).trim()) as GLBJson;
+        const hasDraco = json.meshes?.some((mesh) =>
+          mesh.primitives?.some((primitive) => Boolean(primitive.extensions?.KHR_draco_mesh_compression))
+        );
+        if (hasDraco) {
+          json.extensionsUsed ??= [];
+          json.extensionsRequired ??= [];
+          if (!json.extensionsUsed.includes("KHR_draco_mesh_compression")) {
+            json.extensionsUsed.push("KHR_draco_mesh_compression");
+            changed = true;
+          }
+          if (!json.extensionsRequired.includes("KHR_draco_mesh_compression")) {
+            json.extensionsRequired.push("KHR_draco_mesh_compression");
+            changed = true;
+          }
+          if (changed) {
+            const encoded = new TextEncoder().encode(JSON.stringify(json));
+            const paddedLength = Math.ceil(encoded.byteLength / 4) * 4;
+            const padded = new Uint8Array(paddedLength);
+            padded.fill(0x20);
+            padded.set(encoded);
+            chunks.push({ type, data: padded });
+            offset += length;
+            while (offset + 8 <= normalized.byteLength) {
+              const nextLength = view.getUint32(offset, true);
+              const nextType = view.getUint32(offset + 4, true);
+              offset += 8;
+              if (offset + nextLength > normalized.byteLength) break;
+              chunks.push({ type: nextType, data: normalized.slice(offset, offset + nextLength) });
+              offset += nextLength;
+            }
+            break;
+          }
+        }
+      } catch {
+        // Leave malformed JSON untouched so the strict validator reports the exact failing stage.
+      }
+    }
+    chunks.push({ type, data });
+    offset += length;
+  }
+
+  if (!changed || jsonIndex < 0) return normalized.buffer;
+  const totalLength = 12 + chunks.reduce((sum, chunk) => sum + 8 + chunk.data.byteLength, 0);
+  const output = new Uint8Array(totalLength);
+  const outputView = new DataView(output.buffer);
+  outputView.setUint32(0, 0x46546c67, true);
+  outputView.setUint32(4, 2, true);
+  outputView.setUint32(8, totalLength, true);
+  let cursor = 12;
+  for (const chunk of chunks) {
+    outputView.setUint32(cursor, chunk.data.byteLength, true);
+    outputView.setUint32(cursor + 4, chunk.type, true);
+    cursor += 8;
+    output.set(chunk.data, cursor);
+    cursor += chunk.data.byteLength;
+  }
+  console.info(`[DracoGLTFLoader] ${url}: normalização de compatibilidade GLB concluída.`);
+  return output.buffer;
+}
+
 function getGLBJson(buffer: ArrayBuffer, url: string): { json: GLBJson; binaryLength: number } {
   if (buffer.byteLength < 20) throw contextError(url, "validação do cabeçalho GLB", new Error("Arquivo menor que o cabeçalho mínimo"));
   const view = new DataView(buffer);
@@ -145,7 +238,7 @@ async function loadUncached(url: string): Promise<GLTF> {
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
-    buffer = await response.arrayBuffer();
+    buffer = normalizeLegacyGLB(await response.arrayBuffer(), url);
   } catch (error) { throw contextError(url, "download do GLB", error); }
 
   let json: GLBJson;
@@ -158,6 +251,10 @@ async function loadUncached(url: string): Promise<GLTF> {
     warnings.forEach((warning) => console.warn(`[DracoGLTFLoader] ${url}: ${warning}`));
   } catch (error) { throw error instanceof Error && error.message.includes(url) ? error : contextError(url, "pré-validação do GLB", error); }
 
+  const hasDracoPrimitives = Boolean(json.meshes?.some((mesh) => mesh.primitives?.some((primitive) => Boolean(primitive.extensions?.KHR_draco_mesh_compression))));
+  if (hasDracoPrimitives && !json.extensionsUsed?.includes("KHR_draco_mesh_compression")) {
+    throw contextError(url, "validação da extensão Draco", new Error("Primitive usa KHR_draco_mesh_compression sem declarar extensionsUsed"));
+  }
   const usesDraco = Boolean(json.extensionsUsed?.includes("KHR_draco_mesh_compression") ||
     json.meshes?.some((mesh) => mesh.primitives?.some((primitive) => Boolean(primitive.extensions?.KHR_draco_mesh_compression))));
   if (usesDraco) {
