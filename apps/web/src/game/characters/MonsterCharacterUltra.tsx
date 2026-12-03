@@ -44,6 +44,15 @@ const MONSTER_BONE_NAMES = [
   "Jaw",
   "Tongue",
   "MouthSpitSocket",
+  "SkullCrest",
+  "LeftShoulder",
+  "LeftArm",
+  "LeftForeArm",
+  "LeftHand",
+  "RightShoulder",
+  "RightArm",
+  "RightForeArm",
+  "RightHand",
   "LeftUpLeg",
   "LeftLeg",
   "LeftFoot",
@@ -52,6 +61,12 @@ const MONSTER_BONE_NAMES = [
   "RightLeg",
   "RightFoot",
   "RightToeBase",
+  "Tail1",
+  "Tail2",
+  "Tail3",
+  "Tail4",
+  "Tail5",
+  "TailTip",
 ] as const;
 
 type MonsterBoneName = (typeof MONSTER_BONE_NAMES)[number];
@@ -793,6 +808,57 @@ export default function MonsterCharacterUltra({
       _tmpEuler.set(Math.sin(t * 1.4) * 0.04, 0, tongueCurl * pitchSign);
       _tmpQuat.setFromEuler(_tmpEuler);
       tongue.quaternion.copy(restTongue.quat).multiply(_tmpQuat);
+    }
+
+    // Boss4 arms & tail animation support
+    const lShoulder = bones["LeftShoulder"];
+    const restLShoulder = boneRest["LeftShoulder"];
+    const lArm = bones["LeftArm"];
+    const restLArm = boneRest["LeftArm"];
+    const rShoulder = bones["RightShoulder"];
+    const restRShoulder = boneRest["RightShoulder"];
+    const rArm = bones["RightArm"];
+    const restRArm = boneRest["RightArm"];
+    const skullCrest = bones["SkullCrest"];
+    const restSkullCrest = boneRest["SkullCrest"];
+
+    const armSwing = moving ? Math.sin(t) * 0.35 : Math.sin(t * 0.6) * 0.12;
+    if (lShoulder && restLShoulder) {
+      _tmpEuler.set(-armSwing * 0.5, 0, 0.15 + attackPulse * 0.25);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lShoulder.quaternion.copy(restLShoulder.quat).multiply(_tmpQuat);
+    }
+    if (lArm && restLArm) {
+      _tmpEuler.set(-armSwing, 0, 0.22 + attackPulse * 0.35);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lArm.quaternion.copy(restLArm.quat).multiply(_tmpQuat);
+    }
+    if (rShoulder && restRShoulder) {
+      _tmpEuler.set(armSwing * 0.5, 0, -0.15 - attackPulse * 0.25);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rShoulder.quaternion.copy(restRShoulder.quat).multiply(_tmpQuat);
+    }
+    if (rArm && restRArm) {
+      _tmpEuler.set(armSwing, 0, -0.22 - attackPulse * 0.35);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rArm.quaternion.copy(restRArm.quat).multiply(_tmpQuat);
+    }
+    if (skullCrest && restSkullCrest) {
+      _tmpEuler.set(Math.sin(t * 0.8) * 0.06 - attackPulse * 0.15, 0, 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      skullCrest.quaternion.copy(restSkullCrest.quat).multiply(_tmpQuat);
+    }
+
+    // Articulated Tail S-wave
+    for (let i = 1; i <= 5; i++) {
+      const tailBone = bones[`Tail${i}` as MonsterBoneName];
+      const restTailBone = boneRest[`Tail${i}` as MonsterBoneName];
+      if (tailBone && restTailBone) {
+        const tailWave = Math.sin(t * 1.8 - i * 0.65) * (0.08 + i * 0.03);
+        _tmpEuler.set(0, tailWave, 0);
+        _tmpQuat.setFromEuler(_tmpEuler);
+        tailBone.quaternion.copy(restTailBone.quat).multiply(_tmpQuat);
+      }
     }
 
     // Leg stride cycle:

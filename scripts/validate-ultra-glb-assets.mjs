@@ -6,6 +6,7 @@ const models = [
   "rick-taylor-3D-2.glb",
   "splatter-monstro01.glb",
   "splatter-monstro12.glb",
+  "splatter-boss4.glb",
 ];
 const decoderFiles = [
   "draco_decoder.js",
@@ -114,8 +115,9 @@ for (const file of decoderFiles) {
 }
 
 const results = await Promise.all(models.map(validateOne));
-if (results.length !== 3) throw new Error("Validação simultânea não concluiu os três modelos ativos");
+if (results.length !== 4) throw new Error("Validação simultânea não concluiu os quatro modelos ativos");
 if (!results.some(item => item.file === "rick-taylor-3D-2.glb" && item.status === "valid")) throw new Error("Rick Ultra não passou na validação");
 if (!results.some(item => item.file === "splatter-monstro01.glb" && item.status === "valid")) throw new Error("Monstro 01 não passou na validação");
 if (!results.some(item => item.file === "splatter-monstro12.glb" && item.status === "valid")) throw new Error("Monstro 12 não passou na validação/fallback");
-console.log("[GLB SIMULTÂNEO OK] Rick Ultra, Monstro 01 e Monstro 12 foram processados em paralelo.");
+if (!results.some(item => item.file === "splatter-boss4.glb" && item.status === "valid")) throw new Error("Chefe 04 não passou na validação");
+console.log("[GLB SIMULTÂNEO OK] Rick Ultra, Monstro 01, Monstro 12 e Chefe 04 (Guardião da Caverna) foram processados em paralelo.");

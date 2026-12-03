@@ -1,0 +1,1251 @@
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
+
+const nodeRequire = createRequire(import.meta.url);
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function eulerXYZToQuat(rx, ry, rz) {
+  const c1 = Math.cos(rx * 0.5), s1 = Math.sin(rx * 0.5);
+  const c2 = Math.cos(ry * 0.5), s2 = Math.sin(ry * 0.5);
+  const c3 = Math.cos(rz * 0.5), s3 = Math.sin(rz * 0.5);
+  return [
+    s1 * c2 * c3 + c1 * s2 * s3,
+    c1 * s2 * c3 - s1 * c2 * s3,
+    c1 * c2 * s3 + s1 * s2 * c3,
+    c1 * c2 * c3 - s1 * s2 * s3,
+  ];
+}
+
+function mat4Multiply(a, b) {
+  const out = new Float32Array(16);
+  for (let col = 0; col < 4; col++) {
+    const b0 = b[col * 4], b1 = b[col * 4 + 1], b2 = b[col * 4 + 2], b3 = b[col * 4 + 3];
+    out[col * 4 + 0] = a[0] * b0 + a[4] * b1 + a[8] * b2 + a[12] * b3;
+    out[col * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9] * b2 + a[13] * b3;
+    out[col * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+    out[col * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+  }
+  return out;
+}
+
+function mat4FromTRS(t, q) {
+  const [x, y, z, w] = q;
+  const x2 = x + x, y2 = y + y, z2 = z + z;
+  const xx = x * x2, xy = x * y2, xz = x * z2;
+  const yy = y * y2, yz = y * z2, zz = z * z2;
+  const wx = w * x2, wy = w * y2, wz = w * z2;
+  return new Float32Array([
+    1 - (yy + zz), xy + wz, xz - wy, 0,
+    xy - wz, 1 - (xx + zz), yz + wx, 0,
+    xz + wy, yz - wx, 1 - (xx + yy), 0,
+    t[0], t[1], t[2], 1,
+  ]);
+}
+
+function mat4InvertRigid(m) {
+  const out = new Float32Array(16);
+  out[0] = m[0]; out[1] = m[4]; out[2] = m[8]; out[3] = 0;
+  out[4] = m[1]; out[5] = m[5]; out[6] = m[9]; out[7] = 0;
+  out[8] = m[2]; out[9] = m[6]; out[10] = m[10]; out[11] = 0;
+  const tx = m[12], ty = m[13], tz = m[14];
+  out[12] = -(out[0] * tx + out[4] * ty + out[8] * tz);
+  out[13] = -(out[1] * tx + out[5] * ty + out[9] * tz);
+  out[14] = -(out[2] * tx + out[6] * ty + out[10] * tz);
+  out[15] = 1;
+  return out;
+}
+
+function readGLB(buffer) {
+  if (buffer.toString("ascii", 0, 4) !== "glTF") throw new Error("Cabeçalho GLB inválido");
+  let offset = 12;
+  let json = null;
+  let bin = null;
+  while (offset + 8 <= buffer.byteLength) {
+    const len = buffer.readUInt32LE(offset);
+    const type = buffer.readUInt32LE(offset + 4);
+    offset += 8;
+    if (type === 0x4e4f534a) {
+      json = JSON.parse(buffer.toString("utf8", offset, offset + len).replace(/\0+$/g, "").trim());
+    } else if (type === 0x004e4942) {
+      bin = buffer.subarray(offset, offset + len);
+    }
+    offset += len;
+  }
+  return { json, bin };
+}
+
+function writeGLB(json, binBuffer) {
+  const jsonStr = JSON.stringify(json);
+  const jsonRaw = Buffer.from(jsonStr, "utf8");
+  const jsonPadLen = Math.ceil(jsonRaw.length / 4) * 4;
+  const jsonChunk = Buffer.alloc(jsonPadLen, 0x20);
+  jsonRaw.copy(jsonChunk);
+
+  const binPadLen = Math.ceil(binBuffer.length / 4) * 4;
+  const binChunk = Buffer.alloc(binPadLen, 0x00);
+  binBuffer.copy(binChunk);
+
+  const totalLen = 12 + 8 + jsonPadLen + 8 + binPadLen;
+  const out = Buffer.alloc(totalLen);
+  out.write("glTF", 0, 4, "ascii");
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(totalLen, 8);
+
+  let cursor = 12;
+  out.writeUInt32LE(jsonPadLen, cursor);
+  out.writeUInt32LE(0x4e4f534a, cursor + 4);
+  jsonChunk.copy(out, cursor + 8);
+  cursor += 8 + jsonPadLen;
+
+  out.writeUInt32LE(binPadLen, cursor);
+  out.writeUInt32LE(0x004e4942, cursor + 4);
+  binChunk.copy(out, cursor + 8);
+  return out;
+}
+
+async function decodeDracoMesh(root, compressedBuffer, dracoExt) {
+  const code = await readFile(join(root, "apps/web/public/draco/draco_decoder.js"), "utf8");
+  const dracoDir = join(root, "apps/web/public/draco");
+  const dracoFile = join(dracoDir, "draco_decoder.js");
+  const DracoDecoderModule = new Function("module", "exports", "require", "__dirname", "__filename", code + "; return DracoDecoderModule;")({ exports: {} }, {}, nodeRequire, dracoDir, dracoFile);
+  const wasmBinary = await readFile(join(root, "apps/web/public/draco/draco_decoder.wasm"));
+  const draco = await new Promise((resolve) => DracoDecoderModule({ wasmBinary, onModuleLoaded: resolve }));
+
+  const decoder = new draco.Decoder();
+  const decBuf = new draco.DecoderBuffer();
+  decBuf.Init(new Int8Array(compressedBuffer), compressedBuffer.byteLength);
+  const mesh = new draco.Mesh();
+  const status = decoder.DecodeBufferToMesh(decBuf, mesh);
+  if (!status.ok()) throw new Error(`Draco decode falhou: ${status.error_msg()}`);
+
+  const numPoints = mesh.num_points();
+  const numFaces = mesh.num_faces();
+
+  const extractFloatAttr = (uniqueId, comps) => {
+    const attr = decoder.GetAttributeByUniqueId(mesh, uniqueId);
+    const arr = new draco.DracoFloat32Array();
+    decoder.GetAttributeFloatForAllPoints(mesh, attr, arr);
+    const out = new Float32Array(numPoints * comps);
+    for (let i = 0; i < numPoints * comps; i++) out[i] = arr.GetValue(i);
+    draco.destroy(arr);
+    return out;
+  };
+
+  const positions = extractFloatAttr(dracoExt.attributes.POSITION, 3);
+  const normals = extractFloatAttr(dracoExt.attributes.NORMAL, 3);
+  const uvs = extractFloatAttr(dracoExt.attributes.TEXCOORD_0, 2);
+
+  const indices = new Uint32Array(numFaces * 3);
+  const ia = new draco.DracoInt32Array();
+  for (let f = 0; f < numFaces; f++) {
+    decoder.GetFaceFromMesh(mesh, f, ia);
+    indices[f * 3 + 0] = ia.GetValue(0);
+    indices[f * 3 + 1] = ia.GetValue(1);
+    indices[f * 3 + 2] = ia.GetValue(2);
+  }
+  draco.destroy(ia);
+  draco.destroy(mesh);
+  draco.destroy(decBuf);
+  draco.destroy(decoder);
+
+  return { numPoints, numFaces, positions, normals, uvs, indices };
+}
+
+// 30-bone humanoid rig with long arms, long legs, 6-bone articulated tail, elongated skull, and MouthSpitSocket
+// Native space of splatter-boss4.glb: +Z = Forward, +Y = Up, +X = Left, -X = Right
+const BONE_DEFS = [
+  { name: "Hips",            parent: -1, worldPos: [-0.0080, -0.0050,  0.0130] }, // 0
+  { name: "Spine",           parent:  0, worldPos: [-0.0095,  0.0080,  0.0155] }, // 1
+  { name: "Spine1",          parent:  1, worldPos: [-0.0085,  0.0205,  0.0235] }, // 2
+  { name: "Spine2",          parent:  2, worldPos: [-0.0085,  0.0330,  0.0310] }, // 3
+  { name: "Neck",            parent:  3, worldPos: [-0.0085,  0.0430,  0.0355] }, // 4
+  { name: "Head",            parent:  4, worldPos: [-0.0090,  0.0535,  0.0455] }, // 5
+  { name: "SkullCrest",      parent:  5, worldPos: [-0.0010,  0.0760,  0.0040] }, // 6
+  { name: "MouthSpitSocket", parent:  5, worldPos: [-0.0120,  0.0385,  0.0750] }, // 7
+  // Left Arm (+X side)
+  { name: "LeftShoulder",    parent:  3, worldPos: [ 0.0065,  0.0310,  0.0260] }, // 8
+  { name: "LeftArm",         parent:  8, worldPos: [ 0.0195,  0.0255,  0.0235] }, // 9
+  { name: "LeftForeArm",     parent:  9, worldPos: [ 0.0290,  0.0100,  0.0270] }, // 10
+  { name: "LeftHand",        parent: 10, worldPos: [ 0.0375, -0.0085,  0.0365] }, // 11
+  // Right Arm (-X side)
+  { name: "RightShoulder",   parent:  3, worldPos: [-0.0235,  0.0320,  0.0285] }, // 12
+  { name: "RightArm",        parent: 12, worldPos: [-0.0365,  0.0275,  0.0290] }, // 13
+  { name: "RightForeArm",    parent: 13, worldPos: [-0.0480,  0.0125,  0.0360] }, // 14
+  { name: "RightHand",       parent: 14, worldPos: [-0.0520, -0.0070,  0.0520] }, // 15
+  // Left Leg (+X side)
+  { name: "LeftUpLeg",       parent:  0, worldPos: [ 0.0085, -0.0135,  0.0185] }, // 16
+  { name: "LeftLeg",         parent: 16, worldPos: [ 0.0225, -0.0445,  0.0200] }, // 17
+  { name: "LeftFoot",        parent: 17, worldPos: [ 0.0325, -0.0790,  0.0215] }, // 18
+  { name: "LeftToeBase",     parent: 18, worldPos: [ 0.0380, -0.0875,  0.0375] }, // 19
+  // Right Leg (-X side)
+  { name: "RightUpLeg",      parent:  0, worldPos: [-0.0255, -0.0135,  0.0210] }, // 20
+  { name: "RightLeg",        parent: 20, worldPos: [-0.0440, -0.0445,  0.0270] }, // 21
+  { name: "RightFoot",       parent: 21, worldPos: [-0.0515, -0.0790,  0.0305] }, // 22
+  { name: "RightToeBase",    parent: 22, worldPos: [-0.0545, -0.0875,  0.0465] }, // 23
+  // Articulated Long Tail (-Z curving into +X/+Y loop)
+  { name: "Tail1",           parent:  0, worldPos: [-0.0075, -0.0010, -0.0125] }, // 24
+  { name: "Tail2",           parent: 24, worldPos: [ 0.0055, -0.0075, -0.0355] }, // 25
+  { name: "Tail3",           parent: 25, worldPos: [ 0.0335, -0.0115, -0.0565] }, // 26
+  { name: "Tail4",           parent: 26, worldPos: [ 0.0540,  0.0070, -0.0685] }, // 27
+  { name: "Tail5",           parent: 27, worldPos: [ 0.0445,  0.0255, -0.0725] }, // 28
+  { name: "TailTip",         parent: 28, worldPos: [ 0.0195,  0.0225, -0.0665] }, // 29
+];
+
+const BONE_INDEX = Object.fromEntries(BONE_DEFS.map((b, i) => [b.name, i]));
+
+// Fast binary min-heap for metric surface Dijkstra
+function createMinHeap() {
+  const heap = [];
+  return {
+    get length() { return heap.length; },
+    push(item) {
+      heap.push(item);
+      let idx = heap.length - 1;
+      while (idx > 0) {
+        const p = (idx - 1) >> 1;
+        if (heap[p][0] <= heap[idx][0]) break;
+        const tmp = heap[p]; heap[p] = heap[idx]; heap[idx] = tmp; idx = p;
+      }
+    },
+    pop() {
+      const top = heap[0], last = heap.pop();
+      if (heap.length > 0) {
+        heap[0] = last;
+        let idx = 0;
+        while (true) {
+          let l = idx * 2 + 1, r = idx * 2 + 2, s = idx;
+          if (l < heap.length && heap[l][0] < heap[s][0]) s = l;
+          if (r < heap.length && heap[r][0] < heap[s][0]) s = r;
+          if (s === idx) break;
+          const tmp = heap[idx]; heap[idx] = heap[s]; heap[s] = tmp; idx = s;
+        }
+      }
+      return top;
+    },
+  };
+}
+
+function runBoundaryGeodesic(nS, spatialCoords, adj, branchMask, targetBranch, fromBranch) {
+  const dist = new Float32Array(nS).fill(1e9);
+  const heap = createMinHeap();
+
+  // Seed every vertex in targetBranch that touches fromBranch at distance 0!
+  for (let u = 0; u < nS; u++) {
+    if (branchMask[u] !== targetBranch) continue;
+    let touchesSource = false;
+    for (const v of adj[u]) {
+      if (branchMask[v] === fromBranch) { touchesSource = true; break; }
+    }
+    if (touchesSource) {
+      dist[u] = 0;
+      heap.push([0, u]);
+    }
+  }
+
+  while (heap.length > 0) {
+    const [d, u] = heap.pop();
+    if (d > dist[u]) continue;
+    const ux = spatialCoords[u * 3], uy = spatialCoords[u * 3 + 1], uz = spatialCoords[u * 3 + 2];
+    for (const v of adj[u]) {
+      if (branchMask[v] !== targetBranch) continue;
+      const w = Math.hypot(ux - spatialCoords[v * 3], uy - spatialCoords[v * 3 + 1], uz - spatialCoords[v * 3 + 2]);
+      if (d + w < dist[v]) {
+        dist[v] = d + w;
+        heap.push([dist[v], v]);
+      }
+    }
+  }
+  let maxD = 0.001;
+  for (let i = 0; i < nS; i++) {
+    if (branchMask[i] === targetBranch && dist[i] < 1e8 && dist[i] > maxD) maxD = dist[i];
+  }
+  return { dist, maxD };
+}
+
+function distributeOverChain(w, boneIds, knots, s) {
+  if (s <= knots[0]) {
+    w[boneIds[0]] += 1;
+    return;
+  }
+  if (s >= knots[knots.length - 1]) {
+    w[boneIds[boneIds.length - 1]] += 1;
+    return;
+  }
+  for (let i = 0; i < knots.length - 1; i++) {
+    if (s >= knots[i] && s <= knots[i + 1]) {
+      const t = smoothstep(knots[i], knots[i + 1], s);
+      w[boneIds[i]] += 1 - t;
+      w[boneIds[i + 1]] += t;
+      return;
+    }
+  }
+}
+
+function computeAllWeightsTopological(nS, spatialCoords, adj) {
+  // Labels: 0=Torso, 1=Head, 2=LeftArm, 3=RightArm, 4=LeftLeg, 5=RightLeg, 6=Tail
+  const branch = new Int8Array(nS).fill(-1);
+  const gDist = new Float32Array(nS).fill(1e9);
+  const heap = createMinHeap();
+
+  for (let i = 0; i < nS; i++) {
+    const x = spatialCoords[i * 3];
+    const y = spatialCoords[i * 3 + 1];
+    const z = spatialCoords[i * 3 + 2];
+    let b = -1;
+    if (x > -0.024 && x < 0.008 && y > -0.006 && y < 0.040 && z > 0.000 && z < 0.042) b = 0;
+    else if ((y > 0.058 && x > -0.024) || (y > 0.025 && z > 0.056)) b = 1;
+    else if (x > 0.027 && y > -0.026 && y < 0.015 && z > 0.022) b = 2;
+    else if (x < -0.045 && y > -0.025 && y < 0.018 && z > 0.032) b = 3;
+    else if (x > 0.012 && y < -0.032) b = 4;
+    else if (x < -0.032 && y < -0.032) b = 5;
+    else if (z < -0.035 && y < 0.040) b = 6;
+    if (b >= 0) {
+      branch[i] = b;
+      gDist[i] = 0;
+      heap.push([0, i]);
+    }
+  }
+
+  while (heap.length > 0) {
+    const [d, u] = heap.pop();
+    if (d > gDist[u]) continue;
+    const ux = spatialCoords[u * 3], uy = spatialCoords[u * 3 + 1], uz = spatialCoords[u * 3 + 2];
+    const bu = branch[u];
+    for (const v of adj[u]) {
+      const w = Math.hypot(ux - spatialCoords[v * 3], uy - spatialCoords[v * 3 + 1], uz - spatialCoords[v * 3 + 2]);
+      if (d + w < gDist[v]) {
+        gDist[v] = d + w;
+        branch[v] = bu;
+        heap.push([gDist[v], v]);
+      }
+    }
+  }
+
+  // Exact geodesic depth starting at 0 around the ENTIRE Torso<->Limb seam ring!
+  const leftArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 2, 0);
+  const rightArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 3, 0);
+  const leftLegGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 4, 0);
+  const rightLegGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 5, 0);
+  const tailGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 6, 0);
+
+  const numBones = BONE_DEFS.length;
+  const weights = new Float32Array(nS * numBones);
+
+  for (let i = 0; i < nS; i++) {
+    const x = spatialCoords[i * 3];
+    const y = spatialCoords[i * 3 + 1];
+    const z = spatialCoords[i * 3 + 2];
+    const b = branch[i];
+    const off = i * numBones;
+    const w = new Float32Array(numBones);
+
+    if (b === 0) {
+      // Torso: piecewise along Y over Hips -> Spine -> Spine1 -> Spine2 -> Neck
+      const spineBones = [BONE_INDEX.Hips, BONE_INDEX.Spine, BONE_INDEX.Spine1, BONE_INDEX.Spine2, BONE_INDEX.Neck];
+      const spineY = [-0.005, 0.008, 0.021, 0.033, 0.044];
+      distributeOverChain(w, spineBones, spineY, y);
+
+      // Wide smooth shoulder transition near left (+X) / right (-X) shoulder sockets
+      const lBlend = smoothstep(-0.003, 0.022, x) * smoothstep(0.010, 0.028, y) * (1 - smoothstep(0.036, 0.048, y));
+      const rBlend = smoothstep(-0.015, -0.038, x) * smoothstep(0.010, 0.028, y) * (1 - smoothstep(0.036, 0.048, y));
+      const totalSh = clamp(lBlend + rBlend, 0, 0.85);
+      if (totalSh > 0.001) {
+        for (let k = 0; k < numBones; k++) w[k] *= (1 - totalSh);
+        if (lBlend > 0.001) w[BONE_INDEX.LeftShoulder] += lBlend;
+        if (rBlend > 0.001) w[BONE_INDEX.RightShoulder] += rBlend;
+      }
+    } else if (b === 1) {
+      // Head / Elongated Skull: Neck -> Head -> SkullCrest
+      const neckToHead = clamp(
+        smoothstep(0.038, 0.052, y) + smoothstep(0.044, 0.056, z),
+        0,
+        1
+      );
+      const crestFactor = smoothstep(0.064, 0.080, y) * smoothstep(0.040, 0.010, z);
+      w[BONE_INDEX.Neck] = 1 - neckToHead;
+      w[BONE_INDEX.Head] = neckToHead * (1 - crestFactor);
+      w[BONE_INDEX.SkullCrest] = neckToHead * crestFactor;
+    } else if (b === 2) {
+      // Left Arm (+X): wider geodesic ramp across armpit/deltoid to eliminate shear
+      const armIn = smoothstep(0.0, 0.015, leftArmGeo.dist[i]);
+      const armUpper = smoothstep(0.008, 0.024, leftArmGeo.dist[i]);
+      const shToArm = armIn * (1 - smoothstep(0.025, 0.013, y));
+      const wArm = armUpper * smoothstep(0.025, 0.013, y) * (1 - smoothstep(0.014, 0.002, y));
+      const wFore = armUpper * smoothstep(0.014, 0.002, y) * (1 - smoothstep(-0.004, -0.014, y));
+      const wHand = armUpper * smoothstep(-0.004, -0.014, y);
+      w[BONE_INDEX.LeftShoulder] = (1 - armIn) + shToArm * 0.55 + (armIn - armUpper) * 0.45;
+      w[BONE_INDEX.LeftArm] = shToArm * 0.45 + wArm;
+      w[BONE_INDEX.LeftForeArm] = wFore;
+      w[BONE_INDEX.LeftHand] = wHand;
+    } else if (b === 3) {
+      // Right Arm (-X): wider geodesic ramp across armpit/deltoid to eliminate shear
+      const armIn = smoothstep(0.0, 0.015, rightArmGeo.dist[i]);
+      const armUpper = smoothstep(0.008, 0.024, rightArmGeo.dist[i]);
+      const shToArm = armIn * (1 - smoothstep(0.027, 0.015, y));
+      const wArm = armUpper * smoothstep(0.027, 0.015, y) * (1 - smoothstep(0.016, 0.004, y));
+      const wFore = armUpper * smoothstep(0.016, 0.004, y) * (1 - smoothstep(-0.002, -0.012, y));
+      const wHand = armUpper * smoothstep(-0.002, -0.012, y);
+      w[BONE_INDEX.RightShoulder] = (1 - armIn) + shToArm * 0.55 + (armIn - armUpper) * 0.45;
+      w[BONE_INDEX.RightArm] = shToArm * 0.45 + wArm;
+      w[BONE_INDEX.RightForeArm] = wFore;
+      w[BONE_INDEX.RightHand] = wHand;
+    } else if (b === 4) {
+      // Left Leg (+X): starts cleanly with Hips->LeftUpLeg at hip seam (d=0..10mm), then Knee/Foot/Toe
+      const hipIn = smoothstep(0.0, 0.010, leftLegGeo.dist[i]);
+      const wUp = 1 - smoothstep(-0.038, -0.050, y);
+      const wLeg = smoothstep(-0.038, -0.050, y) * (1 - smoothstep(-0.074, -0.083, y));
+      const wFootArea = smoothstep(-0.074, -0.083, y);
+      const toeBlend = smoothstep(0.028, 0.038, z) * smoothstep(-0.078, -0.085, y);
+      w[BONE_INDEX.Hips] = (1 - hipIn) * wUp;
+      w[BONE_INDEX.LeftUpLeg] = hipIn * wUp;
+      w[BONE_INDEX.LeftLeg] = wLeg;
+      w[BONE_INDEX.LeftFoot] = wFootArea * (1 - toeBlend);
+      w[BONE_INDEX.LeftToeBase] = wFootArea * toeBlend;
+    } else if (b === 5) {
+      // Right Leg (-X): starts cleanly with Hips->RightUpLeg at hip seam (d=0..10mm), then Knee/Foot/Toe
+      const hipIn = smoothstep(0.0, 0.010, rightLegGeo.dist[i]);
+      const wUp = 1 - smoothstep(-0.038, -0.050, y);
+      const wLeg = smoothstep(-0.038, -0.050, y) * (1 - smoothstep(-0.074, -0.083, y));
+      const wFootArea = smoothstep(-0.074, -0.083, y);
+      const toeBlend = smoothstep(0.035, 0.045, z) * smoothstep(-0.078, -0.085, y);
+      w[BONE_INDEX.Hips] = (1 - hipIn) * wUp;
+      w[BONE_INDEX.RightUpLeg] = hipIn * wUp;
+      w[BONE_INDEX.RightLeg] = wLeg;
+      w[BONE_INDEX.RightFoot] = wFootArea * (1 - toeBlend);
+      w[BONE_INDEX.RightToeBase] = wFootArea * toeBlend;
+    } else if (b === 6) {
+      // Articulated Tail (-Z S-loop) parameterized strictly by geodesic depth from Torso<->Tail seam!
+      const u = clamp(tailGeo.dist[i] / tailGeo.maxD, 0, 1);
+      distributeOverChain(
+        w,
+        [BONE_INDEX.Hips, BONE_INDEX.Tail1, BONE_INDEX.Tail2, BONE_INDEX.Tail3, BONE_INDEX.Tail4, BONE_INDEX.Tail5, BONE_INDEX.TailTip],
+        [0.0, 0.10, 0.25, 0.44, 0.64, 0.80, 0.94],
+        u
+      );
+    } else {
+      w[BONE_INDEX.Hips] = 1;
+    }
+
+    let sum = 0;
+    for (let k = 0; k < numBones; k++) sum += w[k];
+    if (sum <= 1e-6) {
+      weights[off + BONE_INDEX.Hips] = 1;
+    } else {
+      for (let k = 0; k < numBones; k++) weights[off + k] = w[k] / sum;
+    }
+  }
+
+  return weights;
+}
+
+function buildRestMatrices() {
+  const locals = BONE_DEFS.map((b) => {
+    const pPos = b.parent >= 0 ? BONE_DEFS[b.parent].worldPos : [0, 0, 0];
+    const rel = [b.worldPos[0] - pPos[0], b.worldPos[1] - pPos[1], b.worldPos[2] - pPos[2]];
+    return { rel, mat: mat4FromTRS(rel, [0, 0, 0, 1]) };
+  });
+  const worlds = [];
+  const invBinds = [];
+  for (let i = 0; i < BONE_DEFS.length; i++) {
+    const p = BONE_DEFS[i].parent;
+    const w = p >= 0 ? mat4Multiply(worlds[p], locals[i].mat) : locals[i].mat;
+    worlds.push(w);
+    invBinds.push(mat4InvertRigid(w));
+  }
+  return { locals, worlds, invBinds };
+}
+
+function evaluatePose(poseMap, invBinds) {
+  const worlds = [];
+  const skinMats = [];
+  for (let i = 0; i < BONE_DEFS.length; i++) {
+    const b = BONE_DEFS[i];
+    const pPos = b.parent >= 0 ? BONE_DEFS[b.parent].worldPos : [0, 0, 0];
+    const baseT = [b.worldPos[0] - pPos[0], b.worldPos[1] - pPos[1], b.worldPos[2] - pPos[2]];
+    const ov = poseMap[b.name] || {};
+    const t = ov.t ? [baseT[0] + ov.t[0], baseT[1] + ov.t[1], baseT[2] + ov.t[2]] : baseT;
+    const q = ov.r ? eulerXYZToQuat(ov.r[0], ov.r[1], ov.r[2]) : [0, 0, 0, 1];
+    const localMat = mat4FromTRS(t, q);
+    const w = b.parent >= 0 ? mat4Multiply(worlds[b.parent], localMat) : localMat;
+    worlds.push(w);
+    skinMats.push(mat4Multiply(w, invBinds[i]));
+  }
+  return { worlds, skinMats };
+}
+
+function deformPoint(x, y, z, j0, j1, j2, j3, w0, w1, w2, w3, skinMats) {
+  const js = [j0, j1, j2, j3];
+  const ws = [w0, w1, w2, w3];
+  let ox = 0, oy = 0, oz = 0;
+  for (let k = 0; k < 4; k++) {
+    const wk = ws[k];
+    if (wk <= 0) continue;
+    const m = skinMats[js[k]];
+    ox += wk * (m[0] * x + m[4] * y + m[8] * z + m[12]);
+    oy += wk * (m[1] * x + m[5] * y + m[9] * z + m[13]);
+    oz += wk * (m[2] * x + m[6] * y + m[10] * z + m[14]);
+  }
+  return [ox, oy, oz];
+}
+
+function verifyDeformations(meshData, jointsArr, weightsArr, invBinds) {
+  console.log("\n[VerifyDeform-Boss4] Executando verificação de deformação, costuras, esticamento e colisões...");
+  const { numPoints, numFaces, positions, indices } = meshData;
+
+  // 1. Check co-located seam vertices (must have identical joints & weights)
+  const posMap = new Map();
+  let maxSeamWeightDiff = 0;
+  let seamPairs = 0;
+  for (let i = 0; i < numPoints; i++) {
+    const key = `${Math.round(positions[i * 3] * 1e5)},${Math.round(positions[i * 3 + 1] * 1e5)},${Math.round(positions[i * 3 + 2] * 1e5)}`;
+    const prev = posMap.get(key);
+    if (prev !== undefined) {
+      seamPairs++;
+      for (let k = 0; k < 4; k++) {
+        if (jointsArr[i * 4 + k] !== jointsArr[prev * 4 + k]) {
+          maxSeamWeightDiff = Math.max(maxSeamWeightDiff, 1);
+        }
+        maxSeamWeightDiff = Math.max(maxSeamWeightDiff, Math.abs(weightsArr[i * 4 + k] - weightsArr[prev * 4 + k]));
+      }
+    } else {
+      posMap.set(key, i);
+    }
+  }
+  console.log(`[VerifyDeform-Boss4] Costuras (seam vertices verificados=${seamPairs}): max diff de peso = ${maxSeamWeightDiff.toFixed(6)}`);
+  if (maxSeamWeightDiff > 1e-5) {
+    throw new Error(`Divergência de peso em vértices de costura detectada: ${maxSeamWeightDiff}`);
+  }
+
+  // 2. Test extreme humanoid + tail + elongated skull poses
+  // Native space: +Z forward, +Y up, +X left, -X right -> -X rotation swings legs/arms forward (+Z)
+  const testPoses = {
+    "Walk_Stride": {
+      Spine: { r: [0.06, 0.05, 0.03] },
+      Spine1: { r: [0.04, -0.06, -0.03] },
+      Spine2: { r: [0.03, -0.08, -0.02] },
+      Head: { r: [-0.08, 0.06, 0] },
+      LeftArm: { r: [0.28, 0, 0.08] },
+      LeftForeArm: { r: [-0.22, 0, 0] },
+      RightArm: { r: [-0.32, 0, -0.08] },
+      RightForeArm: { r: [-0.30, 0, 0] },
+      LeftUpLeg: { r: [-0.42, 0, 0] },
+      LeftLeg: { r: [0.46, 0, 0] },
+      LeftFoot: { r: [-0.14, 0, 0] },
+      RightUpLeg: { r: [0.38, 0, 0] },
+      RightLeg: { r: [0.16, 0, 0] },
+      RightFoot: { r: [0.12, 0, 0] },
+      Tail1: { r: [0, 0.14, 0] },
+      Tail2: { r: [0, 0.16, 0] },
+      Tail3: { r: [0, 0.12, 0] },
+    },
+    "Claw_Attack": {
+      Spine: { r: [0.10, 0, 0] },
+      Spine1: { r: [0.12, 0, 0] },
+      Spine2: { r: [0.10, 0, 0] },
+      Neck: { r: [0.08, 0, 0] },
+      Head: { r: [0.10, 0, 0] },
+      SkullCrest: { r: [0.06, 0, 0] },
+      LeftShoulder: { r: [-0.28, 0.06, 0.16] },
+      LeftArm: { r: [-0.62, 0.12, 0.14] },
+      LeftForeArm: { r: [-0.45, 0, -0.10] },
+      RightShoulder: { r: [-0.28, -0.06, -0.16] },
+      RightArm: { r: [-0.62, -0.12, -0.14] },
+      RightForeArm: { r: [-0.45, 0, 0.10] },
+      Tail1: { r: [0.14, 0, 0] },
+      Tail2: { r: [0.16, 0, 0] },
+    },
+    "Spin_Whirl": {
+      Spine1: { r: [0.08, 0, 0] },
+      LeftShoulder: { r: [-0.06, 0, 0.42] },
+      LeftArm: { r: [-0.10, 0, 0.65] },
+      LeftForeArm: { r: [-0.18, 0, 0.12] },
+      RightShoulder: { r: [-0.06, 0, -0.42] },
+      RightArm: { r: [-0.10, 0, -0.65] },
+      RightForeArm: { r: [-0.18, 0, -0.12] },
+      Tail1: { r: [0.12, -0.20, 0] },
+      Tail2: { r: [0.14, -0.22, 0] },
+      Tail3: { r: [0.10, -0.18, 0] },
+    },
+    "Tail_Whip": {
+      Hips: { r: [0, -0.12, 0] },
+      Tail1: { r: [0.12, 0.26, 0.08] },
+      Tail2: { r: [0.14, 0.30, 0.10] },
+      Tail3: { r: [0.10, 0.26, 0.08] },
+      Tail4: { r: [0.08, 0.22, 0.06] },
+      Tail5: { r: [0.08, 0.18, 0.05] },
+    },
+    "Skull_Roar": {
+      Spine1: { r: [-0.12, 0, 0] },
+      Spine2: { r: [-0.12, 0, 0] },
+      Neck: { r: [-0.16, 0, 0] },
+      Head: { r: [-0.20, 0, 0] },
+      SkullCrest: { r: [-0.08, 0, 0] },
+      LeftShoulder: { r: [-0.10, 0, 0.18] },
+      LeftArm: { r: [-0.18, 0, 0.28] },
+      RightShoulder: { r: [-0.10, 0, -0.18] },
+      RightArm: { r: [-0.18, 0, -0.28] },
+    },
+  };
+
+  for (const [poseName, pose] of Object.entries(testPoses)) {
+    const { skinMats } = evaluatePose(pose, invBinds);
+    const deformed = new Float32Array(numPoints * 3);
+    for (let i = 0; i < numPoints; i++) {
+      const [ox, oy, oz] = deformPoint(
+        positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2],
+        jointsArr[i * 4], jointsArr[i * 4 + 1], jointsArr[i * 4 + 2], jointsArr[i * 4 + 3],
+        weightsArr[i * 4], weightsArr[i * 4 + 1], weightsArr[i * 4 + 2], weightsArr[i * 4 + 3],
+        skinMats
+      );
+      deformed[i * 3] = ox;
+      deformed[i * 3 + 1] = oy;
+      deformed[i * 3 + 2] = oz;
+    }
+
+    let maxStretch = 1.0;
+    let extremeCount = 0;
+    let totalEdges = 0;
+    const worst = [];
+    for (let f = 0; f < numFaces; f += 2) {
+      const a = indices[f * 3], b = indices[f * 3 + 1], c = indices[f * 3 + 2];
+      for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+        const rx = positions[u * 3] - positions[v * 3];
+        const ry = positions[u * 3 + 1] - positions[v * 3 + 1];
+        const rz = positions[u * 3 + 2] - positions[v * 3 + 2];
+        const rLen = Math.hypot(rx, ry, rz);
+        if (rLen < 1e-6) continue;
+        const dx = deformed[u * 3] - deformed[v * 3];
+        const dy = deformed[u * 3 + 1] - deformed[v * 3 + 1];
+        const dz = deformed[u * 3 + 2] - deformed[v * 3 + 2];
+        const dLen = Math.hypot(dx, dy, dz);
+        const ratio = dLen / rLen;
+        totalEdges++;
+        if (ratio > maxStretch) maxStretch = ratio;
+        if (ratio > 1.85) {
+          extremeCount++;
+          if (worst.length < 3 || ratio > worst[worst.length - 1].ratio) {
+            worst.push({
+              ratio, rLen,
+              uPos: [positions[u * 3], positions[u * 3 + 1], positions[u * 3 + 2]],
+              vPos: [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]],
+              uB: [BONE_DEFS[jointsArr[u * 4]].name, weightsArr[u * 4], BONE_DEFS[jointsArr[u * 4 + 1]].name, weightsArr[u * 4 + 1]],
+              vB: [BONE_DEFS[jointsArr[v * 4]].name, weightsArr[v * 4], BONE_DEFS[jointsArr[v * 4 + 1]].name, weightsArr[v * 4 + 1]],
+            });
+            worst.sort((e1, e2) => e2.ratio - e1.ratio);
+            if (worst.length > 3) worst.pop();
+          }
+        }
+      }
+    }
+    const extremePct = (extremeCount / Math.max(1, totalEdges)) * 100;
+
+    // Check Right Leg (-X) vs Left Leg (+X) separation below y = -0.032
+    let maxRightX = -1e9, minLeftX = 1e9;
+    for (let i = 0; i < numPoints; i += 4) {
+      if (positions[i * 3 + 1] < -0.032) {
+        const dx = deformed[i * 3];
+        if (positions[i * 3] < -0.025 && dx > maxRightX) maxRightX = dx;
+        if (positions[i * 3] > 0.008 && dx < minLeftX) minLeftX = dx;
+      }
+    }
+    const legGap = minLeftX - maxRightX;
+
+    // Check forearm/hand vs lateral leg separation
+    let minLeftArmToLeg = 1e9, minRightArmToLeg = 1e9;
+    let lLegMaxX = -1e9, rLegMinX = 1e9;
+    for (let i = 0; i < numPoints; i += 4) {
+      const ry = positions[i * 3 + 1];
+      const rx = positions[i * 3];
+      if (ry < -0.015 && ry > -0.045) {
+        if (rx > 0.008) lLegMaxX = Math.max(lLegMaxX, deformed[i * 3]);
+        if (rx < -0.025) rLegMinX = Math.min(rLegMinX, deformed[i * 3]);
+      }
+    }
+    for (let i = 0; i < numPoints; i += 4) {
+      const ry = positions[i * 3 + 1];
+      const rx = positions[i * 3];
+      if (ry < 0.008 && ry > -0.026) {
+        if (rx > 0.026) minLeftArmToLeg = Math.min(minLeftArmToLeg, deformed[i * 3] - lLegMaxX);
+        if (rx < -0.044) minRightArmToLeg = Math.min(minRightArmToLeg, rLegMinX - deformed[i * 3]);
+      }
+    }
+
+    console.log(
+      `[VerifyDeform-Boss4] Pose "${poseName}": maxEdgeStretch=${maxStretch.toFixed(3)}x, >1.85x=${extremePct.toFixed(4)}%, legGap=${(legGap * 1000).toFixed(2)}mm, armGap=(L:${(minLeftArmToLeg * 1000).toFixed(1)},R:${(minRightArmToLeg * 1000).toFixed(1)})mm`
+    );
+    if (worst.length > 0 && maxStretch > 2.2) {
+      for (const w of worst.slice(0, 3)) {
+        console.log(
+          `   edge ${w.ratio.toFixed(2)}x rLen=${(w.rLen * 1000).toFixed(3)}mm u=(${w.uPos.map(n => n.toFixed(4)).join(",")}) [${w.uB[0]}:${w.uB[1].toFixed(2)},${w.uB[2]}:${w.uB[3].toFixed(2)}] v=(${w.vPos.map(n => n.toFixed(4)).join(",")}) [${w.vB[0]}:${w.vB[1].toFixed(2)},${w.vB[2]}:${w.vB[3].toFixed(2)}]`
+        );
+      }
+    }
+    if (legGap <= 0) {
+      throw new Error(`Atravessamento entre perna esquerda e direita na pose ${poseName}`);
+    }
+  }
+}
+
+function buildAnimationClips() {
+  return [
+    {
+      name: "Idle",
+      duration: 2.4,
+      tracks: [
+        {
+          bone: "Hips", path: "translation",
+          times: [0, 0.6, 1.2, 1.8, 2.4],
+          values: [[-0.0080, -0.0050, 0.0130], [-0.0080, -0.0044, 0.0130], [-0.0080, -0.0050, 0.0130], [-0.0080, -0.0055, 0.0130], [-0.0080, -0.0050, 0.0130]],
+        },
+        {
+          bone: "Spine1", path: "rotation",
+          times: [0, 0.6, 1.2, 1.8, 2.4],
+          eulers: [[0.03, 0, 0], [0.07, 0.03, 0.02], [0.02, 0, 0], [-0.02, -0.03, -0.02], [0.03, 0, 0]],
+        },
+        {
+          bone: "Head", path: "rotation",
+          times: [0, 0.6, 1.2, 1.8, 2.4],
+          eulers: [[-0.03, 0.02, 0], [0.04, -0.04, 0], [-0.02, 0, 0], [0.05, 0.04, 0], [-0.03, 0.02, 0]],
+        },
+        {
+          bone: "LeftArm", path: "rotation",
+          times: [0, 0.8, 1.6, 2.4],
+          eulers: [[-0.06, 0, 0.06], [-0.14, 0, 0.12], [-0.02, 0, 0.04], [-0.06, 0, 0.06]],
+        },
+        {
+          bone: "RightArm", path: "rotation",
+          times: [0, 0.8, 1.6, 2.4],
+          eulers: [[-0.06, 0, -0.06], [-0.02, 0, -0.04], [-0.14, 0, -0.12], [-0.06, 0, -0.06]],
+        },
+        {
+          bone: "Tail1", path: "rotation",
+          times: [0, 0.6, 1.2, 1.8, 2.4],
+          eulers: [[0, 0.08, 0], [0.04, -0.06, 0], [0, -0.10, 0], [-0.04, 0.06, 0], [0, 0.08, 0]],
+        },
+        {
+          bone: "Tail3", path: "rotation",
+          times: [0, 0.6, 1.2, 1.8, 2.4],
+          eulers: [[0, -0.10, 0], [0.05, 0.12, 0], [0, 0.14, 0], [-0.05, -0.12, 0], [0, -0.10, 0]],
+        },
+        {
+          bone: "Tail5", path: "rotation",
+          times: [0, 0.6, 1.2, 1.8, 2.4],
+          eulers: [[0, 0.14, 0], [-0.06, -0.14, 0], [0, -0.16, 0], [0.06, 0.14, 0], [0, 0.14, 0]],
+        },
+      ],
+    },
+    {
+      name: "Walk",
+      duration: 1.04,
+      tracks: [
+        {
+          bone: "Hips", path: "translation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          values: [[-0.0080, -0.0050, 0.0130], [-0.0080, -0.0038, 0.0130], [-0.0080, -0.0050, 0.0130], [-0.0080, -0.0038, 0.0130], [-0.0080, -0.0050, 0.0130]],
+        },
+        {
+          bone: "Spine", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0.06, 0.06, 0], [0.08, 0, -0.04], [0.06, -0.06, 0], [0.08, 0, 0.04], [0.06, 0.06, 0]],
+        },
+        {
+          bone: "Head", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[-0.04, -0.05, 0], [-0.08, 0, 0], [-0.04, 0.05, 0], [-0.08, 0, 0], [-0.04, -0.05, 0]],
+        },
+        {
+          bone: "LeftUpLeg", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[-0.38, 0, 0], [0.02, 0, 0], [0.34, 0, 0], [-0.06, 0, 0], [-0.38, 0, 0]],
+        },
+        {
+          bone: "LeftLeg", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0.14, 0, 0], [0.18, 0, 0], [0.42, 0, 0], [0.48, 0, 0], [0.14, 0, 0]],
+        },
+        {
+          bone: "LeftFoot", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0.10, 0, 0], [-0.04, 0, 0], [-0.14, 0, 0], [-0.04, 0, 0], [0.10, 0, 0]],
+        },
+        {
+          bone: "RightUpLeg", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0.34, 0, 0], [-0.06, 0, 0], [-0.38, 0, 0], [0.02, 0, 0], [0.34, 0, 0]],
+        },
+        {
+          bone: "RightLeg", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0.42, 0, 0], [0.48, 0, 0], [0.14, 0, 0], [0.18, 0, 0], [0.42, 0, 0]],
+        },
+        {
+          bone: "RightFoot", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[-0.14, 0, 0], [-0.04, 0, 0], [0.10, 0, 0], [-0.04, 0, 0], [-0.14, 0, 0]],
+        },
+        {
+          bone: "LeftArm", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0.26, 0, 0.08], [0, 0, 0.08], [-0.28, 0, 0.08], [0, 0, 0.08], [0.26, 0, 0.08]],
+        },
+        {
+          bone: "RightArm", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[-0.28, 0, -0.08], [0, 0, -0.08], [0.26, 0, -0.08], [0, 0, -0.08], [-0.28, 0, -0.08]],
+        },
+        {
+          bone: "Tail1", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0, 0.14, 0], [0, 0, 0], [0, -0.14, 0], [0, 0, 0], [0, 0.14, 0]],
+        },
+        {
+          bone: "Tail3", path: "rotation",
+          times: [0, 0.26, 0.52, 0.78, 1.04],
+          eulers: [[0, -0.18, 0], [0, 0.10, 0], [0, 0.18, 0], [0, -0.10, 0], [0, -0.18, 0]],
+        },
+      ],
+    },
+    {
+      name: "ClawAttack",
+      duration: 0.96,
+      tracks: [
+        {
+          bone: "Spine1", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.14, 0, 0], [0.20, 0, 0], [0.12, 0, 0], [0, 0, 0]],
+        },
+        {
+          bone: "Head", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.18, 0, 0], [0.16, 0, 0], [0.08, 0, 0], [0, 0, 0]],
+        },
+        {
+          bone: "LeftShoulder", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.22, 0, 0.16], [-0.30, 0.06, 0.08], [-0.12, 0.03, 0.04], [0, 0, 0]],
+        },
+        {
+          bone: "LeftArm", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.45, 0, 0.28], [-0.58, 0.12, 0.10], [-0.25, 0.06, 0.06], [0, 0, 0]],
+        },
+        {
+          bone: "LeftForeArm", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.40, 0, 0], [-0.25, 0, -0.12], [-0.15, 0, 0], [0, 0, 0]],
+        },
+        {
+          bone: "RightShoulder", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.22, 0, -0.16], [-0.30, -0.06, -0.08], [-0.12, -0.03, -0.04], [0, 0, 0]],
+        },
+        {
+          bone: "RightArm", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.45, 0, -0.28], [-0.58, -0.12, -0.10], [-0.25, -0.06, -0.06], [0, 0, 0]],
+        },
+        {
+          bone: "RightForeArm", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.40, 0, 0], [-0.25, 0, 0.12], [-0.15, 0, 0], [0, 0, 0]],
+        },
+        {
+          bone: "Tail2", path: "rotation",
+          times: [0, 0.24, 0.48, 0.72, 0.96],
+          eulers: [[0, 0, 0], [-0.12, -0.18, 0], [0.18, 0.22, 0], [0.08, 0.10, 0], [0, 0, 0]],
+        },
+      ],
+    },
+    {
+      name: "TailWhip",
+      duration: 0.90,
+      tracks: [
+        {
+          bone: "Hips", path: "rotation",
+          times: [0, 0.22, 0.45, 0.68, 0.90],
+          eulers: [[0, 0, 0], [0, -0.14, 0], [0, 0.18, 0], [0, 0.08, 0], [0, 0, 0]],
+        },
+        {
+          bone: "Tail1", path: "rotation",
+          times: [0, 0.22, 0.45, 0.68, 0.90],
+          eulers: [[0, 0, 0], [0.08, -0.22, 0], [0.12, 0.26, 0.06], [0.06, 0.12, 0], [0, 0, 0]],
+        },
+        {
+          bone: "Tail2", path: "rotation",
+          times: [0, 0.22, 0.45, 0.68, 0.90],
+          eulers: [[0, 0, 0], [0.10, -0.24, 0], [0.14, 0.28, 0.08], [0.06, 0.14, 0], [0, 0, 0]],
+        },
+        {
+          bone: "Tail3", path: "rotation",
+          times: [0, 0.22, 0.45, 0.68, 0.90],
+          eulers: [[0, 0, 0], [0.08, -0.20, 0], [0.10, 0.24, 0.08], [0.05, 0.10, 0], [0, 0, 0]],
+        },
+        {
+          bone: "Tail4", path: "rotation",
+          times: [0, 0.22, 0.45, 0.68, 0.90],
+          eulers: [[0, 0, 0], [0.06, -0.18, 0], [0.08, 0.20, 0.06], [0.04, 0.08, 0], [0, 0, 0]],
+        },
+      ],
+    },
+  ];
+}
+
+async function main() {
+  const root = process.cwd();
+  const srcPath = join(root, "public/splatter-boss4.glb");
+  console.log(`[RigBoss4] Lendo ${srcPath}...`);
+  const rawBuffer = await readFile(srcPath);
+  const { json: origJson, bin: origBin } = readGLB(rawBuffer);
+
+  const origImages = origJson.images.map((img) => {
+    const bv = origJson.bufferViews[img.bufferView];
+    const start = bv.byteOffset || 0;
+    return origBin.subarray(start, start + bv.byteLength);
+  });
+
+  const origPrim = origJson.meshes[0].primitives[0];
+  let meshData;
+  if (origPrim.extensions?.KHR_draco_mesh_compression) {
+    const ext = origPrim.extensions.KHR_draco_mesh_compression;
+    const bv = origJson.bufferViews[ext.bufferView];
+    const start = bv.byteOffset || 0;
+    const comp = origBin.subarray(start, start + bv.byteLength);
+    meshData = await decodeDracoMesh(root, comp, ext);
+  } else {
+    const readAccessor = (accIdx) => {
+      const acc = origJson.accessors[accIdx];
+      const bv = origJson.bufferViews[acc.bufferView];
+      const start = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+      const compCount = acc.type === "VEC3" ? 3 : acc.type === "VEC2" ? 2 : acc.type === "VEC4" ? 4 : 1;
+      const totalElems = acc.count * compCount;
+      const byteSize = acc.componentType === 5126 || acc.componentType === 5125 ? 4 : acc.componentType === 5123 ? 2 : 1;
+      const slice = origBin.subarray(start, start + totalElems * byteSize);
+      const aligned = Uint8Array.from(slice).buffer;
+      if (acc.componentType === 5126) return new Float32Array(aligned);
+      if (acc.componentType === 5125) return new Uint32Array(aligned);
+      if (acc.componentType === 5123) return new Uint16Array(aligned);
+      return new Uint8Array(aligned);
+    };
+    const positions = readAccessor(origPrim.attributes.POSITION);
+    const normals = readAccessor(origPrim.attributes.NORMAL);
+    const uvs = readAccessor(origPrim.attributes.TEXCOORD_0);
+    const rawIdx = readAccessor(origPrim.indices);
+    const indices = rawIdx instanceof Uint32Array ? rawIdx : Uint32Array.from(rawIdx);
+    const numPoints = positions.length / 3;
+    const numFaces = indices.length / 3;
+    meshData = { numPoints, numFaces, positions, normals, uvs, indices };
+  }
+
+  const { numPoints, numFaces, positions, normals, uvs, indices } = meshData;
+  console.log(`[RigBoss4] Malha decodificada: ${numPoints} vértices, ${numFaces} faces.`);
+
+  let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
+  const numBones = BONE_DEFS.length;
+  const spatialMap = new Map();
+  const vertToSpatial = new Int32Array(numPoints);
+  const spatialCoords = [];
+
+  for (let i = 0; i < numPoints; i++) {
+    const x = positions[i * 3 + 0];
+    const y = positions[i * 3 + 1];
+    const z = positions[i * 3 + 2];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+
+    const key = `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
+    let sId = spatialMap.get(key);
+    if (sId === undefined) {
+      sId = spatialCoords.length / 3;
+      spatialMap.set(key, sId);
+      spatialCoords.push(x, y, z);
+    }
+    vertToSpatial[i] = sId;
+  }
+
+  const numUnique = spatialCoords.length / 3;
+  const adj = Array.from({ length: numUnique }, () => []);
+  const edgeSet = new Set();
+  const edgeU = [];
+  const edgeV = [];
+  for (let f = 0; f < numFaces; f++) {
+    const a = vertToSpatial[indices[f * 3 + 0]];
+    const b = vertToSpatial[indices[f * 3 + 1]];
+    const c = vertToSpatial[indices[f * 3 + 2]];
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      if (p === q) continue;
+      const lo = p < q ? p : q;
+      const hi = p < q ? q : p;
+      const ek = lo * 1048576 + hi;
+      if (!edgeSet.has(ek)) {
+        edgeSet.add(ek);
+        edgeU.push(lo);
+        edgeV.push(hi);
+        adj[lo].push(hi);
+        adj[hi].push(lo);
+      }
+    }
+  }
+
+  const curWeights = computeAllWeightsTopological(numUnique, spatialCoords, adj);
+
+  // Topology-aware inverse-edge-length Laplacian smoothing (never crosses empty air gaps)
+  const SMOOTH_ITERS = 96;
+  const LAMBDA = 0.65;
+  const accum = new Float32Array(numUnique * numBones);
+  const weightSum = new Float32Array(numUnique);
+  const edgeW = new Float32Array(edgeU.length);
+  for (let e = 0; e < edgeU.length; e++) {
+    const u = edgeU[e];
+    const v = edgeV[e];
+    const len = Math.hypot(
+      spatialCoords[u * 3 + 0] - spatialCoords[v * 3 + 0],
+      spatialCoords[u * 3 + 1] - spatialCoords[v * 3 + 1],
+      spatialCoords[u * 3 + 2] - spatialCoords[v * 3 + 2]
+    );
+    const wgt = 1.0 / Math.max(len, 0.00005);
+    edgeW[e] = wgt;
+    weightSum[u] += wgt;
+    weightSum[v] += wgt;
+  }
+  for (let iter = 0; iter < SMOOTH_ITERS; iter++) {
+    accum.fill(0);
+    for (let e = 0; e < edgeU.length; e++) {
+      const u = edgeU[e];
+      const v = edgeV[e];
+      const wgt = edgeW[e];
+      const uOff = u * numBones;
+      const vOff = v * numBones;
+      for (let b = 0; b < numBones; b++) {
+        accum[uOff + b] += curWeights[vOff + b] * wgt;
+        accum[vOff + b] += curWeights[uOff + b] * wgt;
+      }
+    }
+    for (let s = 0; s < numUnique; s++) {
+      const ws = weightSum[s];
+      if (ws <= 0) continue;
+      const off = s * numBones;
+      const invW = 1.0 / ws;
+      for (let b = 0; b < numBones; b++) {
+        curWeights[off + b] = curWeights[off + b] * (1.0 - LAMBDA) + accum[off + b] * invW * LAMBDA;
+      }
+    }
+  }
+
+  const uniqueJoints = new Uint8Array(numUnique * 4);
+  const uniqueWeights = new Float32Array(numUnique * 4);
+  for (let s = 0; s < numUnique; s++) {
+    const off = s * numBones;
+    const pairs = [];
+    for (let b = 0; b < numBones; b++) {
+      const val = curWeights[off + b];
+      if (val > 1e-5) pairs.push([b, val]);
+    }
+    pairs.sort((a, b) => b[1] - a[1]);
+    const top = pairs.slice(0, 4);
+    const total = top.reduce((sum, p) => sum + p[1], 0);
+    if (total <= 1e-6) {
+      uniqueJoints[s * 4 + 0] = 0;
+      uniqueWeights[s * 4 + 0] = 1;
+    } else {
+      for (let k = 0; k < top.length; k++) {
+        uniqueJoints[s * 4 + k] = top[k][0];
+        uniqueWeights[s * 4 + k] = top[k][1] / total;
+      }
+    }
+  }
+
+  const jointsArr = new Uint8Array(numPoints * 4);
+  const weightsArr = new Float32Array(numPoints * 4);
+  for (let i = 0; i < numPoints; i++) {
+    const s = vertToSpatial[i];
+    jointsArr.set(uniqueJoints.subarray(s * 4, s * 4 + 4), i * 4);
+    weightsArr.set(uniqueWeights.subarray(s * 4, s * 4 + 4), i * 4);
+  }
+
+  const { locals, invBinds } = buildRestMatrices();
+  verifyDeformations(meshData, jointsArr, weightsArr, invBinds);
+
+  const binParts = [];
+  const bufferViews = [];
+  const accessors = [];
+  let binOffset = 0;
+
+  const pushChunk = (buf, target) => {
+    const padLen = Math.ceil(buf.byteLength / 4) * 4;
+    const padded = Buffer.alloc(padLen, 0);
+    Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength).copy(padded);
+    const bvIdx = bufferViews.length;
+    const bv = { buffer: 0, byteOffset: binOffset, byteLength: buf.byteLength };
+    if (target) bv.target = target;
+    bufferViews.push(bv);
+    binParts.push(padded);
+    binOffset += padLen;
+    return bvIdx;
+  };
+
+  const imageBufferViews = origImages.map((imgBuf) => pushChunk(imgBuf));
+  const posBV = pushChunk(positions, 34962);
+  const normBV = pushChunk(normals, 34962);
+  const uvBV = pushChunk(uvs, 34962);
+  const jointsBV = pushChunk(jointsArr, 34962);
+  const weightsBV = pushChunk(weightsArr, 34962);
+  const idxBV = pushChunk(indices, 34963);
+
+  const ibmArray = new Float32Array(BONE_DEFS.length * 16);
+  invBinds.forEach((m, i) => ibmArray.set(m, i * 16));
+  const ibmBV = pushChunk(ibmArray);
+
+  const accPos = accessors.length;
+  accessors.push({ bufferView: posBV, componentType: 5126, count: numPoints, type: "VEC3", min: [minX, minY, minZ], max: [maxX, maxY, maxZ] });
+  const accNorm = accessors.length;
+  accessors.push({ bufferView: normBV, componentType: 5126, count: numPoints, type: "VEC3" });
+  const accUV = accessors.length;
+  accessors.push({ bufferView: uvBV, componentType: 5126, count: numPoints, type: "VEC2" });
+  const accJoints = accessors.length;
+  accessors.push({ bufferView: jointsBV, componentType: 5121, count: numPoints, type: "VEC4" });
+  const accWeights = accessors.length;
+  accessors.push({ bufferView: weightsBV, componentType: 5126, count: numPoints, type: "VEC4" });
+  const accIdx = accessors.length;
+  accessors.push({ bufferView: idxBV, componentType: 5125, count: indices.length, type: "SCALAR" });
+  const accIBM = accessors.length;
+  accessors.push({ bufferView: ibmBV, componentType: 5126, count: BONE_DEFS.length, type: "MAT4" });
+
+  const boneNodeStart = 2;
+  const nodes = [
+    { name: "Boss4", children: [1, boneNodeStart] },
+    { name: "Boss4Mesh", mesh: 0, skin: 0 },
+  ];
+
+  const childrenMap = BONE_DEFS.map(() => []);
+  BONE_DEFS.forEach((b, i) => {
+    if (b.parent >= 0) childrenMap[b.parent].push(boneNodeStart + i);
+  });
+
+  BONE_DEFS.forEach((b, i) => {
+    const node = {
+      name: b.name,
+      translation: locals[i].rel,
+    };
+    if (childrenMap[i].length > 0) node.children = childrenMap[i];
+    nodes.push(node);
+  });
+
+  const jointsNodeIndices = BONE_DEFS.map((_, i) => boneNodeStart + i);
+  const skins = [
+    {
+      name: "Boss4CaveGuardianRig",
+      inverseBindMatrices: accIBM,
+      skeleton: boneNodeStart,
+      joints: jointsNodeIndices,
+    },
+  ];
+
+  const animSpecs = buildAnimationClips();
+  const animations = animSpecs.map((spec) => {
+    const samplers = [];
+    const channels = [];
+    for (const tr of spec.tracks) {
+      const timesF32 = new Float32Array(tr.times);
+      const tMin = tr.times[0];
+      const tMax = tr.times[tr.times.length - 1];
+      const tBV = pushChunk(timesF32);
+      const accTime = accessors.length;
+      accessors.push({ bufferView: tBV, componentType: 5126, count: tr.times.length, type: "SCALAR", min: [tMin], max: [tMax] });
+
+      let accVal;
+      if (tr.path === "translation") {
+        const flat = new Float32Array(tr.values.length * 3);
+        tr.values.forEach((v, idx) => { flat[idx * 3] = v[0]; flat[idx * 3 + 1] = v[1]; flat[idx * 3 + 2] = v[2]; });
+        const vBV = pushChunk(flat);
+        accVal = accessors.length;
+        accessors.push({ bufferView: vBV, componentType: 5126, count: tr.values.length, type: "VEC3" });
+      } else {
+        const flat = new Float32Array(tr.eulers.length * 4);
+        tr.eulers.forEach((e, idx) => {
+          const q = eulerXYZToQuat(e[0], e[1], e[2]);
+          flat[idx * 4] = q[0]; flat[idx * 4 + 1] = q[1]; flat[idx * 4 + 2] = q[2]; flat[idx * 4 + 3] = q[3];
+        });
+        const vBV = pushChunk(flat);
+        accVal = accessors.length;
+        accessors.push({ bufferView: vBV, componentType: 5126, count: tr.eulers.length, type: "VEC4" });
+      }
+
+      const samplerIdx = samplers.length;
+      samplers.push({ input: accTime, interpolation: "LINEAR", output: accVal });
+      channels.push({ sampler: samplerIdx, target: { node: boneNodeStart + BONE_INDEX[tr.bone], path: tr.path } });
+    }
+    return { name: spec.name, samplers, channels };
+  });
+
+  const finalBin = Buffer.concat(binParts);
+  const outJson = {
+    asset: { version: "2.0", generator: "splatterhouse-boss4-rigger" },
+    scene: 0,
+    scenes: [{ name: "Scene", nodes: [0] }],
+    nodes,
+    meshes: [
+      {
+        name: "Boss4Mesh",
+        primitives: [
+          {
+            attributes: {
+              POSITION: accPos,
+              NORMAL: accNorm,
+              TEXCOORD_0: accUV,
+              JOINTS_0: accJoints,
+              WEIGHTS_0: accWeights,
+            },
+            indices: accIdx,
+            material: 0,
+            mode: 4,
+          },
+        ],
+      },
+    ],
+    skins,
+    animations,
+    materials: origJson.materials,
+    textures: origJson.textures,
+    samplers: origJson.samplers,
+    images: origJson.images.map((img, i) => ({
+      bufferView: imageBufferViews[i],
+      mimeType: img.mimeType,
+      name: img.name,
+    })),
+    buffers: [{ byteLength: finalBin.byteLength }],
+    bufferViews,
+    accessors,
+    extensionsUsed: ["EXT_texture_webp"],
+  };
+
+  const outGlb = writeGLB(outJson, finalBin);
+  const targets = [
+    join(root, "public/splatter-boss4.glb"),
+    join(root, "apps/web/public/splatter-boss4.glb"),
+  ];
+  for (const t of targets) {
+    await mkdir(dirname(t), { recursive: true });
+    await writeFile(t, outGlb);
+    console.log(`[RigBoss4] Salvo ${t} (${(outGlb.byteLength / 1024 / 1024).toFixed(2)} MB)`);
+  }
+  console.log("[RigBoss4] Concluído com sucesso! Bones:", BONE_DEFS.length, "Animações:", animations.map((a) => a.name));
+}
+
+main().catch((err) => {
+  console.error("[RigBoss4] Erro:", err);
+  process.exit(1);
+});
