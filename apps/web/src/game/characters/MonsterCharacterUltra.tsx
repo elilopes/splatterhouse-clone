@@ -71,7 +71,7 @@ type TentacleChain = {
 
 const TENTACLE_NAME_PATTERN = /(tentacle|tentaculo|tentáculo|tendril|appendage)/i;
 const LIMB_NAME_PATTERN = /(arm|hand|finger|leg|foot|toe|shoulder|clavicle|wrist|elbow)/i;
-const BODY_BONE_PATTERN = /^(hips?|pelvis|spine\\d*|neck|head|root|armature)$/i;
+const BODY_BONE_PATTERN = /^(hips?|pelvis|spine\d*|neck|head|root|armature)$/i;
 
 function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
   const allBones: THREE.Bone[] = [];
