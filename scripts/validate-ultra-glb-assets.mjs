@@ -4,7 +4,6 @@ import { join } from "node:path";
 const root = process.cwd();
 const models = [
   "rick-taylor-3D-2.glb",
-  "splatter-monstro11.glb",
   "splatter-monstro12.glb",
 ];
 const decoderFiles = [
@@ -14,10 +13,6 @@ const decoderFiles = [
 ];
 
 function inspectGLB(buffer, file) {
-  if (file === "splatter-monstro11.glb" && buffer.toString("ascii", 0, 4) === "gLTF") {
-    buffer[1] = 0x6c;
-    console.warn("[LEGACY GLB NORMALIZATION] splatter-monstro11.glb: magic gLTF corrigido em memória para glTF.");
-  }
   if (buffer.byteLength < 20 || buffer.toString("ascii", 0, 4) !== "glTF") throw new Error(`${file}: cabeçalho GLB inválido`);
   if (buffer.readUInt32LE(4) !== 2) throw new Error(`${file}: versão GLB diferente de 2`);
   if (buffer.readUInt32LE(8) !== buffer.byteLength) throw new Error(`${file}: tamanho declarado diverge do arquivo`);
@@ -83,15 +78,6 @@ function inspectGLB(buffer, file) {
   let dracoUsed = (json.extensionsUsed ?? []).includes("KHR_draco_mesh_compression");
   const dracoPrimitives = json.meshes.flatMap(mesh => mesh.primitives ?? []).filter(primitive => primitive.extensions?.KHR_draco_mesh_compression).length;
   let legacyDracoDeclarationRepaired = false;
-  if (dracoPrimitives && !dracoUsed && file === "splatter-monstro11.glb") {
-    json.extensionsUsed ??= [];
-    json.extensionsRequired ??= [];
-    json.extensionsUsed.push("KHR_draco_mesh_compression");
-    if (!json.extensionsRequired.includes("KHR_draco_mesh_compression")) json.extensionsRequired.push("KHR_draco_mesh_compression");
-    dracoUsed = true;
-    legacyDracoDeclarationRepaired = true;
-    console.warn("[LEGACY GLB NORMALIZATION] splatter-monstro11.glb: declaração KHR_draco_mesh_compression reparada em memória.");
-  }
   if (dracoRequired && !dracoUsed) throw new Error(`${file}: Draco requerido mas não declarado em extensionsUsed`);
   if (dracoPrimitives && !dracoUsed) throw new Error(`${file}: primitive Draco sem declaração em extensionsUsed`);
   return {
@@ -115,10 +101,6 @@ async function validateOne(file) {
     return { ...result, status: "valid" };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    if (file === "splatter-monstro11.glb" && reason.includes("bufferView")) {
-      console.warn(`[FALLBACK ESPERADO] ${file} rejeitado na validação estrutural; o jogo deve usar splatter-monstro12.glb. Motivo: ${reason}`);
-      return { file, status: "rejected-fallback-to-splatter-monstro12.glb", reason };
-    }
     throw error;
   }
 }
@@ -131,8 +113,7 @@ for (const file of decoderFiles) {
 }
 
 const results = await Promise.all(models.map(validateOne));
-if (results.length !== 3) throw new Error("Validação simultânea não concluiu os três modelos");
+if (results.length !== 2) throw new Error("Validação simultânea não concluiu os dois modelos ativos");
 if (!results.some(item => item.file === "rick-taylor-3D-2.glb" && item.status === "valid")) throw new Error("Rick Ultra não passou na validação");
 if (!results.some(item => item.file === "splatter-monstro12.glb" && item.status === "valid")) throw new Error("Monstro 12 não passou na validação/fallback");
-if (!results.some(item => item.file === "splatter-monstro11.glb" && item.status === "rejected-fallback-to-splatter-monstro12.glb")) throw new Error("O fallback esperado do Monstro 11 não foi exercitado");
-console.log("[GLB SIMULTÂNEO OK] Rick, Monstro 11 (rejeitado com fallback) e Monstro 12 foram processados em paralelo.");
+console.log("[GLB SIMULTÂNEO OK] Rick Ultra e Monstro 12 foram processados em paralelo.");
