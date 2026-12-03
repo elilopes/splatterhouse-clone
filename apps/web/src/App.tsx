@@ -3,6 +3,7 @@ import type { GraphicsQuality } from "./game/GameView";
 import { loadLocalProgress, saveLocalProgress } from "./game/save";
 import type { GameProgress } from "./game/types";
 import { auth, cloudSave, firebaseReady, signInGoogle, signInGuest } from "./firebase/client";
+import GlbViewerModal from "./game/GlbViewerModal";
 
 const GameView = lazy(() => import("./game/GameView"));
 
@@ -75,6 +76,7 @@ export default function App() {
   const [phase3Cleared, setPhase3Cleared] = useState(false);
   const [rickDead,setRickDead] = useState(false);
   const [gameRunId, setGameRunId] = useState(0);
+  const [isGlbViewerOpen, setIsGlbViewerOpen] = useState(false);
   const [message, setMessage] = useState("Modo visitante — progresso salvo neste dispositivo");
   const [graphicsQuality,setGraphicsQuality] = useState<GraphicsQuality>(() => {
     try {
@@ -129,6 +131,15 @@ export default function App() {
               </select>
               <small>Alta usa o modo padrão automaticamente se WebGPU não estiver disponível. Ultra usa o modelo 3D Rick (GLB) preservando fases e controles.</small>
             </div>
+            <div style={{ margin: "0.75rem 0 1.25rem 0" }}>
+              <button
+                onClick={() => setIsGlbViewerOpen(true)}
+                style={{ background: "#4a1f24", border: "1px solid #b84545", color: "#f7efe8", padding: "0.75rem 1.5rem", borderRadius: "6px", fontWeight: "bold", cursor: "pointer", width: "100%", fontSize: "0.95rem" }}
+              >
+                VISUALIZADOR DE MODELOS 3D GLB (DRACO)
+              </button>
+            </div>
+            <GlbViewerModal isOpen={isGlbViewerOpen} onClose={() => setIsGlbViewerOpen(false)} />
             <section className="direct-stage-menu" aria-label="Iniciar uma fase diretamente">
               <div className="direct-stage-heading">
                 <span className="eyebrow">SELEÇÃO DE FASE PARA TESTES</span>

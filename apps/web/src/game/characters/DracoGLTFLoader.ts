@@ -34,8 +34,6 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
   let normalized = source.slice();
   let changed = false;
 
-  // The checked-in Monster 11 asset has a one-byte case typo in the GLB magic ("gLTF").
-  // Repair only this known asset; all other invalid headers remain hard failures.
   if (isLegacyMonster11 && normalized[0] === 0x67 && normalized[1] === 0x4c &&
       normalized[2] === 0x54 && normalized[3] === 0x46) {
     normalized[1] = 0x6c;
@@ -95,7 +93,7 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
           }
         }
       } catch {
-        // Leave malformed JSON untouched so the strict validator reports the exact failing stage.
+        // Leave malformed JSON untouched
       }
     }
     chunks.push({ type, data });
@@ -146,12 +144,12 @@ function getGLBJson(buffer: ArrayBuffer, url: string): { json: GLBJson; binaryLe
   return { json, binaryLength };
 }
 
-function validateGLB(json: GLBJson, binaryLength: number, url: string): string[] {
+function validateGLB(json: GLBJson, binaryLength: number, url: string, strictSkeleton = true): string[] {
   const fail = (step: string, message: string): never => { throw contextError(url, step, new Error(message)); };
   if (json.asset?.version !== "2.0") fail("validação glTF", "asset.version deve ser 2.0");
   if (!json.meshes?.length) fail("validação de malhas", "Nenhuma malha encontrada");
   if (!json.materials?.length) fail("validação de materiais", "Nenhum material encontrado");
-  if (!json.skins?.length) fail("validação de esqueleto", "Os modelos Ultra exigem ao menos uma skin com joints.");
+  if (strictSkeleton && !json.skins?.length) fail("validação de esqueleto", "Os modelos Ultra exigem ao menos uma skin com joints.");
   const warnings: string[] = [];
   for (const [i, b] of (json.buffers ?? []).entries()) {
     if (!Number.isFinite(b.byteLength) || (b.byteLength ?? 0) <= 0) fail("validação de buffers", `Buffer ${i} possui byteLength inválido`);
@@ -232,7 +230,7 @@ function getDracoLoader(): DRACOLoader {
   return dracoLoader;
 }
 
-function validateParsedScene(gltf: GLTF, url: string): void {
+function validateParsedScene(gltf: GLTF, url: string, strictSkeleton = true): void {
   let meshes = 0;
   let skinnedMeshes = 0;
   let materials = 0;
@@ -243,7 +241,7 @@ function validateParsedScene(gltf: GLTF, url: string): void {
     meshes++;
     if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
       const skinned = mesh as THREE.SkinnedMesh;
-      if (!skinned.skeleton?.bones?.length) throw contextError(url, "validação do esqueleto montado", new Error(`SkinnedMesh "${node.name}" sem bones`));
+      if (strictSkeleton && !skinned.skeleton?.bones?.length) throw contextError(url, "validação do esqueleto montado", new Error(`SkinnedMesh "${node.name}" sem bones`));
       skinnedMeshes++;
     }
     const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -261,7 +259,7 @@ function validateParsedScene(gltf: GLTF, url: string): void {
   console.info(`[DracoGLTFLoader] Validado ${url}: ${meshes} malhas, ${skinnedMeshes} skinned meshes, ${materials} materiais, ${textures} referências de textura e ${gltf.animations.length} animações.`);
 }
 
-async function loadUncached(url: string): Promise<GLTF> {
+async function loadUncached(url: string, strictSkeleton = true): Promise<GLTF> {
   let buffer: ArrayBuffer;
   try {
     const response = await fetch(url);
@@ -275,7 +273,7 @@ async function loadUncached(url: string): Promise<GLTF> {
     const parsed = getGLBJson(buffer, url);
     json = parsed.json;
     binaryLength = parsed.binaryLength;
-    const warnings = validateGLB(json, binaryLength, url);
+    const warnings = validateGLB(json, binaryLength, url, strictSkeleton);
     warnings.forEach((warning) => console.warn(`[DracoGLTFLoader] ${url}: ${warning}`));
   } catch (error) { throw error instanceof Error && error.message.includes(url) ? error : contextError(url, "pré-validação do GLB", error); }
 
@@ -295,18 +293,19 @@ async function loadUncached(url: string): Promise<GLTF> {
     loader.setDRACOLoader(getDracoLoader());
     const basePath = new URL(".", new URL(url, window.location.href)).href;
     const gltf = await loader.parseAsync(buffer, basePath);
-    validateParsedScene(gltf, url);
+    validateParsedScene(gltf, url, strictSkeleton);
     return gltf;
   } catch (error) { throw contextError(url, "decodificação Draco/parse GLTFLoader/montagem da cena", error); }
 }
 
-export function loadDracoGLTF(url: string): Promise<GLTF> {
-  const existing = gltfCache.get(url);
+export function loadDracoGLTF(url: string, strictSkeleton = true): Promise<GLTF> {
+  const cacheKey = `${url}_${strictSkeleton}`;
+  const existing = gltfCache.get(cacheKey);
   if (existing) return existing;
-  const pending = loadUncached(url).catch((error) => {
-    gltfCache.delete(url);
+  const pending = loadUncached(url, strictSkeleton).catch((error) => {
+    gltfCache.delete(cacheKey);
     throw error;
   });
-  gltfCache.set(url, pending);
+  gltfCache.set(cacheKey, pending);
   return pending;
 }
