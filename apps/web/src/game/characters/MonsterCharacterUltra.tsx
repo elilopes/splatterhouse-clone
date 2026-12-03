@@ -1,23 +1,63 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
+import MonsterProceduralCharacter, {
+  type ProceduralMonsterKind,
+} from "./MonsterProceduralCharacter";
 
-const MONSTER_GLB_URL = "/splatter-monstro11.glb";
-const MONSTER_SCALE = 2.2;
+const MONSTER_GLB_11_URL = "/splatter-monstro11.glb";
+const MONSTER_GLB_12_URL = "/splatter-monstro12.glb";
+const DRACO_DECODER_PATH = "/draco/";
 
-let cachedMonsterGltfPromise: Promise<GLTF> | null = null;
+let sharedDracoLoader: DRACOLoader | null = null;
+const cachedMonsterGltfMap = new Map<string, Promise<GLTF>>();
+let monster11Failed = false;
+let monster11Warned = false;
 
-function loadMonsterUltraGltf(): Promise<GLTF> {
-  if (!cachedMonsterGltfPromise) {
-    const loader = new GLTFLoader();
-    cachedMonsterGltfPromise = loader.loadAsync(MONSTER_GLB_URL).catch((err) => {
-      cachedMonsterGltfPromise = null;
-      throw err;
+function getDracoLoader(): DRACOLoader {
+  if (!sharedDracoLoader) {
+    sharedDracoLoader = new DRACOLoader();
+    sharedDracoLoader.setDecoderPath(DRACO_DECODER_PATH);
+    sharedDracoLoader.preload();
+  }
+  return sharedDracoLoader;
+}
+
+function loadGltfWithDraco(url: string): Promise<GLTF> {
+  const existing = cachedMonsterGltfMap.get(url);
+  if (existing) return existing;
+
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(getDracoLoader());
+
+  const promise = loader.loadAsync(url).catch((err) => {
+    cachedMonsterGltfMap.delete(url);
+    throw err;
+  });
+
+  cachedMonsterGltfMap.set(url, promise);
+  return promise;
+}
+
+function loadMonsterUltraGltf(kind: string): Promise<GLTF> {
+  const prefer11 = kind === "crawler" && !monster11Failed;
+  if (prefer11) {
+    return loadGltfWithDraco(MONSTER_GLB_11_URL).catch((err) => {
+      monster11Failed = true;
+      if (!monster11Warned) {
+        monster11Warned = true;
+        console.warn(
+          "Falha ao decodificar splatter-monstro11.glb via DRACOLoader; usando splatter-monstro12.glb:",
+          err
+        );
+      }
+      return loadGltfWithDraco(MONSTER_GLB_12_URL);
     });
   }
-  return cachedMonsterGltfPromise;
+  return loadGltfWithDraco(MONSTER_GLB_12_URL);
 }
 
 const MONSTER_BONE_NAMES = [
@@ -30,9 +70,11 @@ const MONSTER_BONE_NAMES = [
   "LeftUpLeg",
   "LeftLeg",
   "LeftFoot",
+  "LeftToeBase",
   "RightUpLeg",
   "RightLeg",
   "RightFoot",
+  "RightToeBase",
 ] as const;
 
 type MonsterBoneName = (typeof MONSTER_BONE_NAMES)[number];
@@ -59,7 +101,15 @@ type Props = {
   onReady?: () => void;
 };
 
+const _tmpEuler = new THREE.Euler(0, 0, 0, "XYZ");
 const _tmpQuat = new THREE.Quaternion();
+const _box = new THREE.Box3();
+const _boxSize = new THREE.Vector3();
+
+function toProceduralKind(kind: string): ProceduralMonsterKind {
+  if (kind === "brute" || kind === "spitter" || kind === "crawler") return kind;
+  return "crawler";
+}
 
 export default function MonsterCharacterUltra({
   kind = "crawler",
@@ -76,108 +126,183 @@ export default function MonsterCharacterUltra({
   onReady,
 }: Props) {
   const groupRef = useRef<THREE.Group>(null);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const rigRef = useRef<{
     scene: THREE.Object3D;
     bones: Partial<Record<MonsterBoneName, THREE.Object3D>>;
     boneRest: Partial<Record<MonsterBoneName, { pos: THREE.Vector3; quat: THREE.Quaternion }>>;
     materials: MaterialBackup[];
     headObj: THREE.Object3D | null;
+    facesPlusX: boolean;
   } | null>(null);
-
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    loadMonsterUltraGltf()
+    let mountedMaterials: MaterialBackup[] = [];
+
+    loadMonsterUltraGltf(kind)
       .then((gltf) => {
         if (cancelled) return;
-        const clonedScene = SkeletonUtils.clone(gltf.scene);
-        clonedScene.scale.set(MONSTER_SCALE, MONSTER_SCALE, MONSTER_SCALE);
+        try {
+          const clonedScene = SkeletonUtils.clone(gltf.scene);
+          clonedScene.updateMatrixWorld(true);
 
-        const bones: Partial<Record<MonsterBoneName, THREE.Object3D>> = {};
-        const boneRest: Partial<Record<MonsterBoneName, { pos: THREE.Vector3; quat: THREE.Quaternion }>> = {};
-        let headObj: THREE.Object3D | null = null;
+          const bones: Partial<Record<MonsterBoneName, THREE.Object3D>> = {};
+          const boneRest: Partial<Record<MonsterBoneName, { pos: THREE.Vector3; quat: THREE.Quaternion }>> = {};
+          let headObj: THREE.Object3D | null = null;
+          const boneNameSet = new Set<string>(MONSTER_BONE_NAMES);
 
-        clonedScene.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const m = child as THREE.Mesh;
-            m.castShadow = true;
-            m.receiveShadow = true;
-          }
-          if (MONSTER_BONE_NAMES.includes(child.name as MonsterBoneName)) {
-            const bName = child.name as MonsterBoneName;
-            bones[bName] = child;
-            boneRest[bName] = {
-              pos: child.position.clone(),
-              quat: child.quaternion.clone(),
-            };
-            if (bName === "Head") headObj = child;
-          }
-        });
-
-        const materials: MaterialBackup[] = [];
-        clonedScene.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh && (child as THREE.Mesh).material) {
-            const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
-            if (mat && mat.isMeshStandardMaterial) {
-              const cloneMat = mat.clone();
-              cloneMat.roughness = 0.75;
-              cloneMat.metalness = 0.15;
-              if (kind === "brute") {
-                cloneMat.color.set("#7d6048");
-              } else if (kind === "spitter") {
-                cloneMat.color.set("#a05c43");
-              } else {
-                cloneMat.color.set("#873b36");
-              }
-              (child as THREE.Mesh).material = cloneMat;
-              materials.push({
-                mat: cloneMat,
-                baseColor: cloneMat.color.clone(),
-                baseEmissive: cloneMat.emissive.clone(),
-                baseEmissiveIntensity: cloneMat.emissiveIntensity,
-              });
+          clonedScene.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              const m = child as THREE.Mesh;
+              m.castShadow = true;
+              m.receiveShadow = true;
+              m.frustumCulled = false;
             }
+            if (boneNameSet.has(child.name)) {
+              const bName = child.name as MonsterBoneName;
+              bones[bName] = child;
+              boneRest[bName] = {
+                pos: child.position.clone(),
+                quat: child.quaternion.clone(),
+              };
+              if (bName === "Head") headObj = child;
+            }
+          });
+
+          // Detect rig orientation: splatter-monstro12.glb separates hips along Z and faces +X;
+          // rotate by -PI/2 around Y so +X forward maps to +Z (GameView's enemy forward axis).
+          const lHip = bones["LeftUpLeg"];
+          const rHip = bones["RightUpLeg"];
+          const facesPlusX =
+            Boolean(lHip && rHip) &&
+            Math.abs(lHip!.position.z - rHip!.position.z) >
+              Math.abs(lHip!.position.x - rHip!.position.x);
+
+          if (facesPlusX) {
+            clonedScene.rotation.y = -Math.PI / 2;
           }
-        });
+          clonedScene.updateMatrixWorld(true);
 
-        if (groupRef.current) {
-          groupRef.current.clear();
-          groupRef.current.add(clonedScene);
+          _box.setFromObject(clonedScene);
+          _box.getSize(_boxSize);
+          const rawHeight = _boxSize.y > 0.05 ? _boxSize.y : 2.0;
+          const targetHeight =
+            kind === "brute" ? 2.85 : kind === "crawler" ? 1.65 : 2.35;
+          const scale = targetHeight / rawHeight;
+          clonedScene.scale.setScalar(scale);
+          clonedScene.position.y = -_box.min.y * scale;
+
+          const materials: MaterialBackup[] = [];
+          const clonedMatMap = new Map<THREE.Material, THREE.Material>();
+
+          clonedScene.traverse((child) => {
+            if (!(child as THREE.Mesh).isMesh || !(child as THREE.Mesh).material) return;
+            const mesh = child as THREE.Mesh;
+
+            const prepareMat = (src: THREE.Material) => {
+              const existing = clonedMatMap.get(src);
+              if (existing) return existing;
+              const cloneMat = src.clone();
+              clonedMatMap.set(src, cloneMat);
+
+              if (cloneMat instanceof THREE.MeshStandardMaterial) {
+                cloneMat.roughness = Math.max(cloneMat.roughness, 0.72);
+                cloneMat.metalness = Math.min(cloneMat.metalness, 0.18);
+                if (cloneMat.map) {
+                  // Preserve original WebP albedo textures with a subtle kind tint
+                  if (kind === "brute") {
+                    cloneMat.color.set("#f0dfd4");
+                  } else if (kind === "spitter") {
+                    cloneMat.color.set("#f7e8df");
+                  } else {
+                    cloneMat.color.set("#ffffff");
+                  }
+                } else if (kind === "brute") {
+                  cloneMat.color.set("#7d6048");
+                } else if (kind === "spitter") {
+                  cloneMat.color.set("#a05c43");
+                } else {
+                  cloneMat.color.set("#873b36");
+                }
+                materials.push({
+                  mat: cloneMat,
+                  baseColor: cloneMat.color.clone(),
+                  baseEmissive: cloneMat.emissive.clone(),
+                  baseEmissiveIntensity: cloneMat.emissiveIntensity,
+                });
+              }
+              return cloneMat;
+            };
+
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map(prepareMat);
+            } else {
+              mesh.material = prepareMat(mesh.material);
+            }
+          });
+
+          mountedMaterials = materials;
+
+          if (groupRef.current) {
+            groupRef.current.clear();
+            groupRef.current.add(clonedScene);
+          }
+
+          rigRef.current = {
+            scene: clonedScene,
+            bones,
+            boneRest,
+            materials,
+            headObj,
+            facesPlusX,
+          };
+
+          setLoadFailed(false);
+          onReadyRef.current?.();
+        } catch (parseErr) {
+          console.warn("Erro ao processar malha 3D ultra do monstro, usando fallback procedural:", parseErr);
+          if (cancelled) return;
+          setLoadFailed(true);
+          onReadyRef.current?.();
         }
-
-        rigRef.current = {
-          scene: clonedScene,
-          bones,
-          boneRest,
-          materials,
-          headObj,
-        };
-
-        setLoaded(true);
-        onReady?.();
       })
       .catch((err) => {
-        console.error("Failed to load splatter-monstro11.glb:", err);
+        console.warn("Falha ao carregar modelo 3D ultra do monstro; usando fallback procedural:", err);
+        if (cancelled) return;
+        setLoadFailed(true);
+        onReadyRef.current?.();
       });
 
     return () => {
       cancelled = true;
+      rigRef.current = null;
+      if (groupRef.current) {
+        groupRef.current.clear();
+      }
+      for (const mb of mountedMaterials) {
+        mb.mat.dispose();
+      }
     };
   }, [kind]);
 
   useFrame((state) => {
     const rig = rigRef.current;
     if (!rig) return;
-    const t = state.clock.elapsedTime * 6.5 + animation;
 
-    // Headless / broken head check
-    if (rig.headObj) {
-      rig.headObj.visible = !headless && !brokenHead;
+    const { bones, boneRest, materials, headObj, facesPlusX } = rig;
+    const t = state.clock.elapsedTime * 5.2 + animation;
+
+    if (headObj) {
+      const shrinkHead = headless || brokenHead;
+      headObj.scale.setScalar(shrinkHead ? 0.001 : 1);
     }
 
-    // Materials dissolve & attack flash
-    for (const mb of rig.materials) {
+    for (const mb of materials) {
       if (dissolve > 0) {
         mb.mat.transparent = true;
         mb.mat.opacity = THREE.MathUtils.clamp(1 - dissolve, 0, 1);
@@ -187,65 +312,159 @@ export default function MonsterCharacterUltra({
       }
       if (attackPulse > 0) {
         mb.mat.emissive.set("#ff2a1a");
-        mb.mat.emissiveIntensity = attackPulse * 1.2;
+        mb.mat.emissiveIntensity = attackPulse * 1.1;
       } else {
         mb.mat.emissive.copy(mb.baseEmissive);
         mb.mat.emissiveIntensity = mb.baseEmissiveIntensity;
       }
     }
 
-    // Bone animations
-    const bones = rig.bones;
-    const boneRest = rig.boneRest;
+    const hips = bones["Hips"];
+    const restHips = boneRest["Hips"];
+    const lUpLeg = bones["LeftUpLeg"];
+    const restLUpLeg = boneRest["LeftUpLeg"];
+    const lLeg = bones["LeftLeg"];
+    const restLLeg = boneRest["LeftLeg"];
+    const lFoot = bones["LeftFoot"];
+    const restLFoot = boneRest["LeftFoot"];
+    const rUpLeg = bones["RightUpLeg"];
+    const restRUpLeg = boneRest["RightUpLeg"];
+    const rLeg = bones["RightLeg"];
+    const restRLeg = boneRest["RightLeg"];
+    const rFoot = bones["RightFoot"];
+    const restRFoot = boneRest["RightFoot"];
 
-    // Fall / pinned pose
+    if (lUpLeg) {
+      lUpLeg.scale.setScalar(missingLeg ? 0.001 : 1);
+    }
+
     if (fallen || pinned) {
-      const hips = bones["Hips"];
-      const restHips = boneRest["Hips"];
       if (hips && restHips) {
-        hips.position.y = restHips.pos.y - 0.45;
-        hips.quaternion.multiplyQuaternions(restHips.quat, _tmpQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI * 0.45));
+        hips.position.set(restHips.pos.x, restHips.pos.y - 0.32, restHips.pos.z);
+        _tmpEuler.set(facesPlusX ? 0 : Math.PI * 0.42, 0, facesPlusX ? -Math.PI * 0.42 : 0);
+        _tmpQuat.setFromEuler(_tmpEuler);
+        hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
       }
       return;
     }
 
-    // Walking / Crawling / Idle animation
+    if (hips && restHips) {
+      const bob = moving ? Math.abs(Math.sin(t * 2)) * 0.035 : Math.sin(t * 0.6) * 0.01;
+      hips.position.set(restHips.pos.x, restHips.pos.y + bob, restHips.pos.z);
+      const hipYaw = moving ? Math.sin(t) * 0.08 : 0;
+      _tmpEuler.set(0, hipYaw, 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
+    }
+
+    // Serpentine torso sway & attack lunge
     const spine = bones["Spine"];
     const restSpine = boneRest["Spine"];
     if (spine && restSpine) {
-      const walkCycle = moving ? Math.sin(t * 3.2) : 0;
-      spine.quaternion.copy(restSpine.quat);
-      if (moving) {
-        spine.rotation.x += walkCycle * 0.12;
-        spine.rotation.z += Math.cos(t * 1.6) * 0.08;
-      }
-      if (attackPulse > 0) {
-        spine.rotation.x -= attackPulse * 0.35;
-      }
+      const pitchForward = (moving ? 0.08 + Math.sin(t * 2) * 0.06 : Math.sin(t * 0.6) * 0.03) + attackPulse * 0.34;
+      const sway = moving ? Math.sin(t) * 0.11 : Math.sin(t * 0.6) * 0.04;
+      _tmpEuler.set(
+        facesPlusX ? sway : pitchForward,
+        sway * 0.65,
+        facesPlusX ? -pitchForward : sway
+      );
+      _tmpQuat.setFromEuler(_tmpEuler);
+      spine.quaternion.copy(restSpine.quat).multiply(_tmpQuat);
     }
 
-    const lUpLeg = bones["LeftUpLeg"];
-    const restLUpLeg = boneRest["LeftUpLeg"];
-    const rUpLeg = bones["RightUpLeg"];
-    const restRUpLeg = boneRest["RightUpLeg"];
-
-    if (lUpLeg && restLUpLeg && rUpLeg && restRUpLeg) {
-      if (moving && !missingLeg) {
-        const legCycle = Math.sin(t * 3.2);
-        lUpLeg.quaternion.copy(restLUpLeg.quat);
-        lUpLeg.rotation.x += legCycle * 0.38;
-        rUpLeg.quaternion.copy(restRUpLeg.quat);
-        rUpLeg.rotation.x -= legCycle * 0.38;
-      } else {
-        lUpLeg.quaternion.copy(restLUpLeg.quat);
-        rUpLeg.quaternion.copy(restRUpLeg.quat);
-      }
+    const spine1 = bones["Spine1"];
+    const restSpine1 = boneRest["Spine1"];
+    if (spine1 && restSpine1) {
+      const phase = t - 0.45;
+      const sway = moving ? Math.sin(phase) * 0.12 : Math.sin(phase * 0.6) * 0.045;
+      const lunge = attackPulse * 0.16;
+      _tmpEuler.set(
+        facesPlusX ? sway : lunge,
+        -sway * 0.55,
+        facesPlusX ? -lunge : sway
+      );
+      _tmpQuat.setFromEuler(_tmpEuler);
+      spine1.quaternion.copy(restSpine1.quat).multiply(_tmpQuat);
     }
 
-    if (missingLeg) {
-      if (lUpLeg) lUpLeg.scale.set(0.01, 0.01, 0.01);
+    const spine2 = bones["Spine2"];
+    const restSpine2 = boneRest["Spine2"];
+    if (spine2 && restSpine2) {
+      const phase = t - 0.9;
+      const sway = moving ? Math.sin(phase) * 0.1 : Math.sin(phase * 0.6) * 0.04;
+      _tmpEuler.set(facesPlusX ? sway : 0, -sway * 0.5, facesPlusX ? 0 : sway);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      spine2.quaternion.copy(restSpine2.quat).multiply(_tmpQuat);
+    }
+
+    const neck = bones["Neck"];
+    const restNeck = boneRest["Neck"];
+    if (neck && restNeck) {
+      const phase = t - 1.25;
+      const sway = moving ? Math.sin(phase) * 0.08 : Math.sin(phase * 0.6) * 0.035;
+      const lunge = attackPulse * 0.14;
+      _tmpEuler.set(facesPlusX ? -sway * 0.5 : lunge, sway * 0.4, facesPlusX ? -lunge : -sway * 0.5);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      neck.quaternion.copy(restNeck.quat).multiply(_tmpQuat);
+    }
+
+    // Leg stride cycle: +Z rotation swings legs along +X in splatter-monstro12.glb
+    const stride = moving && !missingLeg ? Math.sin(t) * 0.44 : 0;
+    const lKneeBend = moving && !missingLeg ? Math.max(0, Math.sin(t + 0.55)) * 0.52 : 0.06;
+    const rKneeBend = moving && !missingLeg ? Math.max(0, -Math.sin(t + 0.55)) * 0.52 : 0.06;
+
+    if (lUpLeg && restLUpLeg) {
+      _tmpEuler.set(facesPlusX ? 0 : stride, 0, facesPlusX ? stride : 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lUpLeg.quaternion.copy(restLUpLeg.quat).multiply(_tmpQuat);
+    }
+    if (lLeg && restLLeg) {
+      _tmpEuler.set(facesPlusX ? 0 : lKneeBend, 0, facesPlusX ? -lKneeBend : 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lLeg.quaternion.copy(restLLeg.quat).multiply(_tmpQuat);
+    }
+    if (lFoot && restLFoot) {
+      const lAnkle = -stride * 0.3 + lKneeBend * 0.4;
+      _tmpEuler.set(facesPlusX ? 0 : lAnkle, 0, facesPlusX ? lAnkle : 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lFoot.quaternion.copy(restLFoot.quat).multiply(_tmpQuat);
+    }
+
+    if (rUpLeg && restRUpLeg) {
+      _tmpEuler.set(facesPlusX ? 0 : -stride, 0, facesPlusX ? -stride : 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rUpLeg.quaternion.copy(restRUpLeg.quat).multiply(_tmpQuat);
+    }
+    if (rLeg && restRLeg) {
+      _tmpEuler.set(facesPlusX ? 0 : rKneeBend, 0, facesPlusX ? -rKneeBend : 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rLeg.quaternion.copy(restRLeg.quat).multiply(_tmpQuat);
+    }
+    if (rFoot && restRFoot) {
+      const rAnkle = stride * 0.3 + rKneeBend * 0.4;
+      _tmpEuler.set(facesPlusX ? 0 : rAnkle, 0, facesPlusX ? rAnkle : 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rFoot.quaternion.copy(restRFoot.quat).multiply(_tmpQuat);
     }
   });
+
+  if (loadFailed) {
+    return (
+      <MonsterProceduralCharacter
+        kind={toProceduralKind(kind)}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        dissolve={dissolve}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        attackPulse={attackPulse}
+      />
+    );
+  }
 
   return <group ref={groupRef} />;
 }

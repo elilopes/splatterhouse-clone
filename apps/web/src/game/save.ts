@@ -17,8 +17,12 @@ export function loadLocalProgress(): GameProgress {
 }
 
 export function saveLocalProgress(progress: GameProgress): void {
-  localStorage.setItem(KEY, JSON.stringify({
-    ...progress,
-    updatedAt: new Date().toISOString()
-  }));
+  try {
+    localStorage.setItem(KEY, JSON.stringify({
+      ...progress,
+      updatedAt: new Date().toISOString()
+    }));
+  } catch {
+    // Armazenamento local indisponível ou bloqueado pelo navegador/iframe
+  }
 }

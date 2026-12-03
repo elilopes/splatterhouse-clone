@@ -2,18 +2,31 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { RickMotion, RickWeaponId } from "./RickTaylorCharacter";
 import RickTaylorCharacter from "./RickTaylorCharacter";
 
-const ULTRA_GLB_URL = "/rick-tailor-3D.glb";
+const ULTRA_GLB_URL = "/rick-taylor-3D-2.glb";
 const ULTRA_SCALE = 2.45;
+const DRACO_DECODER_PATH = "/draco/";
 
+let sharedDracoLoader: DRACOLoader | null = null;
 let cachedGltfPromise: Promise<GLTF> | null = null;
+
+function getDracoLoader(): DRACOLoader {
+  if (!sharedDracoLoader) {
+    sharedDracoLoader = new DRACOLoader();
+    sharedDracoLoader.setDecoderPath(DRACO_DECODER_PATH);
+    sharedDracoLoader.preload();
+  }
+  return sharedDracoLoader;
+}
 
 function loadRickUltraGltf(): Promise<GLTF> {
   if (!cachedGltfPromise) {
     const loader = new GLTFLoader();
+    loader.setDRACOLoader(getDracoLoader());
     cachedGltfPromise = loader.loadAsync(ULTRA_GLB_URL).catch((err) => {
       cachedGltfPromise = null;
       throw err;
@@ -109,7 +122,7 @@ const _walkRFootQ = new THREE.Quaternion();
 const _chromeColor = new THREE.Color("#dce8fa");
 const _chromeEmissive = new THREE.Color("#88addb");
 
-// Verified kinematic quaternions solved directly on rick-tailor-3D.glb (+Z forward, -X right, +X left)
+// Verified kinematic quaternions solved directly on rick-taylor-3D-2.glb / rick-tailor-3D.glb (+Z forward, -X right, +X left)
 // 1. Athletic fighting idle stance (legs brought neatly together before walking)
 const Q_IDLE_L_ARM = new THREE.Quaternion(0.3273, -0.8636, 0.2593, 0.2826).normalize();
 const Q_IDLE_L_FORE = new THREE.Quaternion(0.5814, 0.4366, 0.3529, 0.5889).normalize();
@@ -813,13 +826,20 @@ export default function RickTaylorCharacterUltra({
     loadRickUltraGltf()
       .then((gltf) => {
         if (cancelled) return;
-        createdRig = buildRigInstance(gltf);
-        setRig(createdRig);
-        setLoadFailed(false);
-        onReadyRef.current?.();
+        try {
+          createdRig = buildRigInstance(gltf);
+          setRig(createdRig);
+          setLoadFailed(false);
+          onReadyRef.current?.();
+        } catch (buildErr) {
+          console.warn("Falha ao construir rig de rick-taylor-3D-2.glb, usando fallback procedural:", buildErr);
+          if (cancelled) return;
+          setLoadFailed(true);
+          onReadyRef.current?.();
+        }
       })
       .catch((err) => {
-        console.warn("Falha ao carregar rick-tailor-3D.glb, usando fallback procedural:", err);
+        console.warn("Falha ao carregar rick-taylor-3D-2.glb, usando fallback procedural:", err);
         if (cancelled) return;
         setLoadFailed(true);
         onReadyRef.current?.();

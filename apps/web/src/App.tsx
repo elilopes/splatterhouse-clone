@@ -1,10 +1,70 @@
-import { useEffect, useState } from "react";
-import GameView, { type GraphicsQuality } from "./game/GameView";
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import type { GraphicsQuality } from "./game/GameView";
 import { loadLocalProgress, saveLocalProgress } from "./game/save";
 import type { GameProgress } from "./game/types";
 import { auth, cloudSave, firebaseReady, signInGoogle, signInGuest } from "./firebase/client";
 
+const GameView = lazy(() => import("./game/GameView"));
+
 type Screen = "title" | "playing";
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; errorMsg: string }
+> {
+  state = { hasError: false, errorMsg: "" };
+  static getDerivedStateFromError(err: Error) {
+    return { hasError: true, errorMsg: err?.message || "Limite de requisições excedido ou erro ao iniciar" };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="pause-overlay" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "2rem", textAlign: "center" }}>
+          <h2>O LIMITE DE REQUISIÇÕES FOI EXCEDIDO OU HOUVE UM ERRO AO CARREGAR</h2>
+          <p style={{ margin: "1rem 0", color: "#f7a19b", maxWidth: "500px" }}>{this.state.errorMsg}</p>
+          <button
+            onClick={() => {
+              this.setState({ hasError: false, errorMsg: "" });
+              window.location.reload();
+            }}
+            style={{ padding: "0.75rem 1.5rem", background: "#873b36", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontWeight: "bold" }}
+          >
+            TENTAR NOVAMENTE (RECARREGAR)
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+class GameErrorBoundary extends Component<
+  { children: ReactNode; onReset: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="pause-overlay">
+          <h2>ERRO AO CARREGAR A FASE</h2>
+          <button
+            onClick={() => {
+              this.setState({ hasError: false });
+              this.props.onReset();
+            }}
+          >
+            VOLTAR AO MENU INICIAL
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [progress, setProgress] = useState<GameProgress>(() => loadLocalProgress());
@@ -48,7 +108,8 @@ export default function App() {
   }
 
   return (
-    <main className={`app-shell ${screen === "title" ? "title-screen" : "playing-screen"}`}>
+    <AppErrorBoundary>
+      <main className={`app-shell ${screen === "title" ? "title-screen" : "playing-screen"}`}>
       {screen === "title" ? (
         <section className="title-menu">
           <div className="title-atmosphere" aria-hidden="true" />
@@ -101,21 +162,31 @@ export default function App() {
           </header>
           <section className="game-layout">
             <div className="game-frame">
-              <GameView
-                key={`run-${gameRunId}-${selectedStartStage}`}
-                graphicsQuality={graphicsQuality}
-                paused={paused||phase3Cleared||rickDead}
-                initialStage={selectedStartStage}
-                onScore={points=>setProgress(p=>({...p,totalScore:p.totalScore+points}))}
-                onKill={()=>setProgress(p=>({...p,totalKills:p.totalKills+1}))}
-                onPhase3Clear={()=>setPhase3Cleared(true)}
-                onRickDeath={()=>setRickDead(true)}
-                onStageChange={stage=>{
-                  setCurrentPhase(stage);
-                  const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":stage===6?"cemiterio":"arena-chefe-caverna";
-                  setProgress(p=>({...p,currentStage:stage,unlockedStages:[...new Set([...p.unlockedStages,stage])],checkpoint}));
-                }}
-              />
+              <GameErrorBoundary onReset={() => setScreen("title")}>
+                <Suspense
+                  fallback={
+                    <div className="phase-loading-overlay" role="status" aria-live="polite">
+                      <span className="phase-loading-text">Carregando fase...</span>
+                    </div>
+                  }
+                >
+                  <GameView
+                    key={`run-${gameRunId}-${selectedStartStage}`}
+                    graphicsQuality={graphicsQuality}
+                    paused={paused||phase3Cleared||rickDead}
+                    initialStage={selectedStartStage}
+                    onScore={points=>setProgress(p=>({...p,totalScore:p.totalScore+points}))}
+                    onKill={()=>setProgress(p=>({...p,totalKills:p.totalKills+1}))}
+                    onPhase3Clear={()=>setPhase3Cleared(true)}
+                    onRickDeath={()=>setRickDead(true)}
+                    onStageChange={stage=>{
+                      setCurrentPhase(stage);
+                      const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":stage===6?"cemiterio":"arena-chefe-caverna";
+                      setProgress(p=>({...p,currentStage:stage,unlockedStages:[...new Set([...p.unlockedStages,stage])],checkpoint}));
+                    }}
+                  />
+                </Suspense>
+              </GameErrorBoundary>
               <div className="hud">
                 <div><small>FASE</small><strong>0{currentPhase}/07</strong></div>
                 <div><small>LOCAL</small><strong>{currentPhase===1?"TERRENO":currentPhase===2?"MANSÃO":currentPhase===3?"CORREDOR":currentPhase===4?"PORÃO":currentPhase===5?"MASMORRA":currentPhase===6?"CEMITÉRIO":"CAVERNA"}</strong></div>
@@ -181,5 +252,6 @@ export default function App() {
       )}
       {screen==="playing"&&<footer>BUILD 0.2.0 · 7 FASES: EXPLORAÇÃO 3D, BEAT ’EM UP 2,5D E TPS</footer>}
     </main>
+    </AppErrorBoundary>
   );
 }
