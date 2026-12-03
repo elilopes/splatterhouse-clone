@@ -58,6 +58,99 @@ type MaterialBackup = {
   baseEmissiveIntensity: number;
 };
 
+type TentacleJoint = {
+  bone: THREE.Bone;
+  restQuaternion: THREE.Quaternion;
+  bendAxis: THREE.Vector3;
+  tipWeight: number;
+};
+
+type TentacleChain = {
+  joints: TentacleJoint[];
+};
+
+const TENTACLE_NAME_PATTERN = /(tentacle|tentaculo|tentáculo|tendril|appendage)/i;
+const LIMB_NAME_PATTERN = /(arm|hand|finger|leg|foot|toe|shoulder|clavicle|wrist|elbow)/i;
+const BODY_BONE_PATTERN = /^(hips?|pelvis|spine\\d*|neck|head|root|armature)$/i;
+
+function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
+  const allBones: THREE.Bone[] = [];
+  root.traverse((node) => {
+    if ((node as THREE.Bone).isBone) allBones.push(node as THREE.Bone);
+  });
+
+  const isBone = (node: THREE.Object3D): node is THREE.Bone =>
+    (node as THREE.Bone).isBone === true;
+  const leafBones = allBones.filter(
+    (bone) => !bone.children.some((child) => isBone(child))
+  );
+  const candidates: { chain: THREE.Bone[]; explicit: boolean }[] = [];
+
+  for (const leaf of leafBones) {
+    const chain: THREE.Bone[] = [];
+    let current: THREE.Bone | null = leaf;
+
+    while (current && !BODY_BONE_PATTERN.test(current.name) && !LIMB_NAME_PATTERN.test(current.name)) {
+      chain.unshift(current);
+      const parent = current.parent;
+      if (!parent || !isBone(parent)) break;
+      const boneChildren = parent.children.filter((child) => isBone(child));
+      if (boneChildren.length !== 1) break;
+      current = parent;
+    }
+
+    if (chain.length < 3) continue;
+    const explicit = chain.some((bone) => TENTACLE_NAME_PATTERN.test(bone.name));
+    candidates.push({ chain, explicit });
+  }
+
+  const hasExplicitTentacles = candidates.some((candidate) => candidate.explicit);
+  const eligible = candidates
+    .filter((candidate) => hasExplicitTentacles ? candidate.explicit : candidate.chain.length >= 4)
+    .sort((a, b) => b.chain.length - a.chain.length);
+
+  const seenLeaves = new Set<string>();
+  const forwardWorld = new THREE.Vector3(0, 0, 1);
+  const chains: TentacleChain[] = [];
+
+  for (const candidate of eligible) {
+    const leaf = candidate.chain[candidate.chain.length - 1];
+    if (seenLeaves.has(leaf.uuid)) continue;
+    seenLeaves.add(leaf.uuid);
+
+    const joints: TentacleJoint[] = [];
+    candidate.chain.forEach((bone, index) => {
+      const nextBone = candidate.chain[index + 1];
+      const segmentDirection = nextBone
+        ? nextBone.position.clone().normalize()
+        : new THREE.Vector3(0, 1, 0);
+      const worldQuaternion = bone.getWorldQuaternion(new THREE.Quaternion());
+      const forwardLocal = forwardWorld.clone().applyQuaternion(worldQuaternion.invert());
+      const bendAxis = new THREE.Vector3().crossVectors(segmentDirection, forwardLocal).normalize();
+      if (bendAxis.lengthSq() < 0.0001) bendAxis.set(1, 0, 0);
+
+      joints.push({
+        bone,
+        restQuaternion: bone.quaternion.clone(),
+        bendAxis,
+        tipWeight: (index + 1) / candidate.chain.length,
+      });
+    });
+    chains.push({ joints });
+    if (chains.length >= 8) break;
+  }
+
+  return chains;
+}
+
+function smoothPulse(value: number, start: number, peak: number, end: number): number {
+  const riseT = THREE.MathUtils.clamp((value - start) / Math.max(0.0001, peak - start), 0, 1);
+  const fallT = THREE.MathUtils.clamp((value - peak) / Math.max(0.0001, end - peak), 0, 1);
+  const rise = riseT * riseT * (3 - 2 * riseT);
+  const fall = 1 - fallT * fallT * (3 - 2 * fallT);
+  return rise * fall;
+}
+
 type Props = {
   kind?: string;
   headless?: boolean;
@@ -108,6 +201,7 @@ export default function MonsterCharacterUltra({
     bones: Partial<Record<MonsterBoneName, THREE.Object3D>>;
     boneRest: Partial<Record<MonsterBoneName, { pos: THREE.Vector3; quat: THREE.Quaternion }>>;
     materials: MaterialBackup[];
+    tentacleChains: TentacleChain[];
     headObj: THREE.Object3D | null;
     facesPlusX: boolean;
   } | null>(null);
@@ -159,6 +253,7 @@ export default function MonsterCharacterUltra({
             clonedScene.rotation.y = -Math.PI / 2;
           }
           clonedScene.updateMatrixWorld(true);
+          const tentacleChains = discoverTentacleChains(clonedScene);
 
           _box.setFromObject(clonedScene);
           _box.getSize(_boxSize);
@@ -230,6 +325,7 @@ export default function MonsterCharacterUltra({
             bones,
             boneRest,
             materials,
+            tentacleChains,
             headObj,
             facesPlusX,
           };
@@ -266,8 +362,32 @@ export default function MonsterCharacterUltra({
     const rig = rigRef.current;
     if (!rig) return;
 
-    const { bones, boneRest, materials, headObj, facesPlusX } = rig;
+    const { bones, boneRest, materials, tentacleChains, headObj, facesPlusX } = rig;
     const t = state.clock.elapsedTime * 5.2 + animation;
+
+    // Procedural tentacle cycle: a controlled forward reach followed by a fast traveling whip.
+    const tentacleTime = animation * 0.22;
+    const extendPhase = THREE.MathUtils.euclideanModulo(tentacleTime + 1.4, 7.2) / 7.2;
+    const whipPhase = THREE.MathUtils.euclideanModulo(tentacleTime + 3.1, 8.1) / 8.1;
+    const extendPulse = smoothPulse(extendPhase, 0.05, 0.17, 0.43);
+    const whipPulse = smoothPulse(whipPhase, 0.12, 0.17, 0.25);
+
+    for (let chainIndex = 0; chainIndex < tentacleChains.length; chainIndex++) {
+      const chain = tentacleChains[chainIndex];
+      for (let jointIndex = 0; jointIndex < chain.joints.length; jointIndex++) {
+        const joint = chain.joints[jointIndex];
+        const weight = joint.tipWeight;
+        const idleSway = Math.sin(tentacleTime * 1.7 - chainIndex * 0.8 - jointIndex * 0.42) * 0.045;
+        const forwardReach = extendPulse * (0.10 + weight * 0.42);
+        const travelingWhip = whipPulse *
+          Math.sin(tentacleTime * 24 - jointIndex * 1.45 - chainIndex * 0.55) *
+          (0.12 + weight * 0.82);
+        const angle = idleSway + forwardReach + travelingWhip;
+        joint.bone.quaternion.copy(joint.restQuaternion);
+        _tmpQuat.setFromAxisAngle(joint.bendAxis, angle);
+        joint.bone.quaternion.multiply(_tmpQuat);
+      }
+    }
 
     if (headObj) {
       const shrinkHead = headless || brokenHead;
