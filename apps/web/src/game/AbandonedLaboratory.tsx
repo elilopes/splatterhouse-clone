@@ -20,6 +20,9 @@ export function AbandonedLaboratory() {
   return <group>
     <color attach="background" args={["#08090b"]}/><fog attach="fog" args={["#08090b",26,94]}/>
     <LabBlock position={[18,-.38,0]} scale={[110,.76,16]} color="#282a2c"/>
+    <mesh position={[18,0.018,0]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[109,15.4]}/><meshStandardMaterial color="#3b4042" roughness={0.96} metalness={0.12}/></mesh>
+    {Array.from({length:18},(_,i)=><mesh key={`floor-seam-${i}`} position={[-34+i*6.1,0.027,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[0.045,15.2]}/><meshStandardMaterial color="#171a1c" roughness={1}/></mesh>)}
+    {[-5.9,5.9].map(z=><mesh key={`floor-edge-${z}`} position={[18,0.03,z]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[109,0.12]}/><meshStandardMaterial color="#a33a36" emissive="#4b1718" emissiveIntensity={0.35}/></mesh>)}
     <LabBlock position={[18,6.2,-7.75]} scale={[110,12.4,.7]} color="#171a1d"/>
     <LabBlock position={[18,6.2,7.75]} scale={[110,12.4,.7]} color="#1a1c1f"/>
     <LabBlock position={[18,9.3,0]} scale={[110,.4,15.2]} color="#111316"/>
@@ -52,8 +55,10 @@ export function AbandonedLaboratory() {
       <mesh position={[0,2.8,3]}><planeGeometry args={[2.4,3.8]}/><meshStandardMaterial color="#52171d" emissive="#a51d29" emissiveIntensity={.9}/></mesh>
       <pointLight position={[0,3,3.8]} intensity={4} distance={12} color="#c32d3a"/>
     </group>
-    <pointLight position={[-22,5,0]} intensity={2.4} distance={18} color="#5b9e91"/>
-    <pointLight position={[20,5,0]} intensity={2.1} distance={20} color="#9e353b"/>
+    <pointLight position={[-22,5,0]} intensity={3.2} distance={24} color="#5b9e91"/>
+    <pointLight position={[20,5,0]} intensity={3.0} distance={26} color="#9e353b"/>
+    <pointLight position={[-2,6.8,0]} intensity={2.6} distance={22} color="#8eb9a9"/>
+    <pointLight position={[43,6.8,0]} intensity={2.8} distance={22} color="#bd5148"/>
   </group>;
 }
 export function DoctorWestBoss({animation=0,fallen=false}:{animation?:number;fallen?:boolean}) {
