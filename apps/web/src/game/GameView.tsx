@@ -948,10 +948,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     placeThrowableProps([{kind:"stone",x:-22,z:0.5},{kind:"bone",x:-8,z:-0.5},{kind:"crate",x:9,z:0.5},{kind:"stone",x:28,z:-0.5},{kind:"bone",x:47,z:0.4}],8);
     const wave:[number,EnemyKind][]=[[-12,"crawler"],[1,"spitter"],[16,"brute"],[31,"crawler"]];
     wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],i%2?2.8:-2.8,p[1],i*1.15,true)));
-    const west=makeEnemy(nextEnemyId.current++,49,0,"brute",0,true);west.boss=true;west.health=85;west.y=0;west.spitCooldown=1.7;enemies.current.push(west);
+    const west=makeEnemy(nextEnemyId.current++,49,0,"brute",0,true);west.boss=true;west.health=100;west.y=0;west.spitCooldown=1.7;enemies.current.push(west);
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);
     if(orthoCamRef.current){orthoCamRef.current.position.set(-30,4.6,18);orthoCamRef.current.lookAt(-30,3.2,0);}
-    onBossHealth(85,85);setEnemyVersion(v=>v+1);
+    onBossHealth(100,100);setEnemyVersion(v=>v+1);
   };
 
   const enterPhase7=()=>{
@@ -2720,7 +2720,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(phase===5&&player.current.position.x>=63.5)enterPhase6();
       if(monstersReady&&phase===7&&!enemies.current.some(e=>e.boss&&e.alive)){enterPhase8();}
       if(monstersReady&&phase===6&&player.current.position.x>=63.5&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
-      if(monstersReady&&phase===8&&player.current.position.x>=63.5&&!enemies.current.some(e=>e.boss&&e.boss&&e.alive)&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
+      if(monstersReady&&phase===8&&player.current.position.x>=63.5&&!enemies.current.some(e=>e.boss&&e.alive)&&!phase3ClearedSent.current){phase3ClearedSent.current=true;onPhase3Clear?.();}
     }
 
     const shielded=rickHitCooldown.current>0;
