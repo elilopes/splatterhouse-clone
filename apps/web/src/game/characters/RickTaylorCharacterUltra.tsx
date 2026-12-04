@@ -10,7 +10,7 @@ import RickTaylorCharacter from "./RickTaylorCharacter";
 const ULTRA_GLB_URL = "/rick-taylor-3D-2.glb";
 const ULTRA_SCALE = 2.45;
 function loadRickUltraGltf(): Promise<GLTF> {
-  return loadDracoGLTF(ULTRA_GLB_URL);
+  return loadDracoGLTF(ULTRA_GLB_URL, false);
 }
 
 const BONE_NAMES = [
