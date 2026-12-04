@@ -317,60 +317,6 @@ function MansionFacade() {
   </group>;
 }
 
-function ArchEntrance() {
-  const [sceneObj, setSceneObj] = useState<THREE.Object3D | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const targetHeight = 20;
-
-  useEffect(() => {
-    let cancelled = false;
-    loadDracoGLTF("/arco-entrada-casa-antiga.glb", false).then((res) => {
-      if (cancelled) return;
-      const cloned = SkeletonUtils.clone(res.scene);
-      cloned.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
-        }
-      });
-      cloned.updateMatrixWorld(true);
-      const bounds = new THREE.Box3().setFromObject(cloned);
-      const dimensions = bounds.getSize(new THREE.Vector3());
-      if (!Number.isFinite(dimensions.y) || dimensions.y <= 0) {
-        throw new Error("O GLB do arco não possui altura válida para normalização.");
-      }
-      const uniformScale = targetHeight / dimensions.y;
-      cloned.scale.setScalar(uniformScale);
-      cloned.position.y = -bounds.min.y * uniformScale;
-      cloned.updateMatrixWorld(true);
-      setSceneObj(cloned);
-      setLoadError(null);
-      console.info(`[ArchEntrance] GLB carregado; altura normalizada para ${targetHeight} m (escala ${uniformScale.toFixed(4)}).`);
-    }).catch((error) => {
-      if (cancelled) return;
-      const message = error instanceof Error ? error.message : String(error);
-      setLoadError(message);
-      console.error("[ArchEntrance] Falha ao carregar arco GLB:", error);
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  if (sceneObj) {
-    return <primitive object={sceneObj} position={[-24.2, 0, PHASE1_BACKDROP_Z_OFFSET]} />;
-  }
-
-  // Fallback visível enquanto o GLB é baixado ou se houver erro de publicação.
-  return <group position={[-24.2, 0, PHASE1_BACKDROP_Z_OFFSET]} scale={[1, 2.5, 1]} userData={{ glbLoadError: loadError ?? undefined }}>
-    <mesh position={[-1.4, 3.2, 0]} castShadow receiveShadow><boxGeometry args={[0.8, 6.4, 0.9]} /><meshStandardMaterial color="#322b2a" roughness={0.92} /></mesh>
-    <mesh position={[1.4, 3.2, 0]} castShadow receiveShadow><boxGeometry args={[0.8, 6.4, 0.9]} /><meshStandardMaterial color="#322b2a" roughness={0.92} /></mesh>
-    <mesh position={[0, 6.1, 0]} castShadow receiveShadow><boxGeometry args={[3.6, 1.1, 0.95]} /><meshStandardMaterial color="#2a2221" roughness={0.95} /></mesh>
-    <mesh position={[0, 6.9, 0]} rotation={[0, Math.PI/4, 0]}><coneGeometry args={[2.2, 1.2, 4]} /><meshStandardMaterial color="#1b1619" roughness={0.9} /></mesh>
-    {[-0.9, -0.3, 0.3, 0.9].map((bx) => (
-      <mesh key={bx} position={[bx, 3.2, 0]}><cylinderGeometry args={[0.04, 0.04, 5.2, 8]} /><meshStandardMaterial color="#18181c" metalness={0.8} roughness={0.3} /></mesh>
-    ))}
-  </group>;
-}
-
 function Exterior() {
   return <group>
     <group rotation={[PHASE1_SLOPE_RAD,0,0]}>
@@ -381,7 +327,6 @@ function Exterior() {
         <ForestZone/>
         <MansionFacade/>
       </group>
-      <ArchEntrance/>
     </group>
     <mesh position={[-18,8.2,-12]}><sphereGeometry args={[1.35,24,18]}/><meshBasicMaterial color="#b4ae95"/></mesh>
   </group>;
@@ -713,7 +658,13 @@ function MansionEntranceArch() {
     }).catch((error)=>console.error("[MansionEntranceArch] Falha ao carregar arco:",error));
     return ()=>{active=false;};
   },[]);
-  return model?<primitive object={model} position={[-25.25,0,0]} rotation={[0,Math.PI/2,0]}/>:null;
+  return model?(
+    <group rotation={[PHASE1_SLOPE_RAD,0,0]}>
+      <group position={[-26.0,0.02,0]} rotation={[0,Math.PI/2+0.46,0]}>
+        <primitive object={model}/>
+      </group>
+    </group>
+  ):null;
 }
 
 function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,queuedActions,characterMode,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit,onBossHealth}:WorldProps) {
@@ -963,25 +914,24 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const enterPhase8=()=>{
     if(!player.current)return;rickVisibleSent.current=false;rickReadyFrames.current=0;resetUltraMonsterDelay();onStageLoading();setPhase(8);onStageChange(8);phase3ClearedSent.current=false;
     spitHitCooldown.current=0;rickHitCooldown.current=0;
-    player.current.position.set(-30,0,0);player.current.rotation.set(0,0,0);player.current.visible=true;
+    player.current.position.set(-30,0,0);player.current.rotation.set(0,-Math.PI/2,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;setEquipped(null);motion.current.weapon=null;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];spitProjectiles.current=[];spitSplashes.current=[];
     placeThrowableProps([{kind:"stone",x:-22,z:0.5},{kind:"bone",x:-8,z:-0.5},{kind:"crate",x:9,z:0.5},{kind:"stone",x:28,z:-0.5},{kind:"bone",x:47,z:0.4}],8);
-    const wave:[number,EnemyKind][]=[[-12,"crawler"],[1,"spitter"],[16,"brute"],[31,"crawler"]];
-    wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],i%2?2.8:-2.8,p[1],i*1.15,true)));
+    const wave:[number,EnemyKind][]=[[-21,"crawler"],[-8,"spitter"],[6,"brute"],[20,"crawler"],[34,"spitter"]];
+    wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],i%2?2.6:-2.6,p[1],i*1.15,true)));
     const west=makeEnemy(nextEnemyId.current++,49,0,"brute",0,true);west.boss=true;west.health=100;west.y=0;west.spitCooldown=1.7;enemies.current.push(west);
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);
     if(orthoCamRef.current){orthoCamRef.current.position.set(-30,4.6,18);orthoCamRef.current.lookAt(-30,3.2,0);}
-    ultraSpawnDelayRef.current=0;setUltraMonstersReady(true);
+    if(characterMode==="ultra"&&!ultraReadyRef.current){
+      ultraSpawnDelayRef.current=0.15;
+      setUltraMonstersReady(false);
+    }else{
+      ultraSpawnDelayRef.current=0;
+      setUltraMonstersReady(true);
+    }
     onBossHealth(100,100);setEnemyVersion(v=>v+1);
   };
-
-  useEffect(() => {
-    if (initialStage !== 8 || enemies.current.length > 0) return;
-    // Saved games can start directly in Phase 08; initialize the same arena/wave
-    // used by the normal Phase 07 -> Phase 08 transition.
-    enterPhase8();
-  }, []);
 
   const enterPhase7=()=>{
     if(!player.current)return;rickVisibleSent.current=false;rickReadyFrames.current=0;resetUltraMonsterDelay();onStageLoading();setPhase(7);onStageChange(7);phase3ClearedSent.current=false;
@@ -1018,12 +968,20 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
 
   useEffect(()=>{
     if(characterMode!=="ultra")return;
-    const urls=phase===7
+    let cancelled=false;
+    const monsterUrls=phase===7
       ? ["/splatter-boss4.glb"]
+      : phase===8
+      ? ["/splatter-monstro08.glb","/splatter-monstro09.glb","/splatter-monstro01.glb","/splatter-monstro12.glb","/splatter-monstro10.glb"]
       : [...ULTRA_MONSTER_MODELS];
-    for(const url of urls){
-      void loadDracoGLTF(url,false).catch(()=>{});
-    }
+    void (async()=>{
+      await loadDracoGLTF("/rick-taylor-3D-2.glb",false).catch(()=>{});
+      for(const url of monsterUrls){
+        if(cancelled)return;
+        await loadDracoGLTF(url,false).catch(()=>{});
+      }
+    })();
+    return ()=>{cancelled=true;};
   },[characterMode,phase]);
 
   useEffect(()=>{
@@ -2743,7 +2701,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       player.current.position.y=0;player.current.visible=true;
       if(monstersReady&&player.current.position.z<=-18.3&&Math.abs(player.current.position.x)<2.4&&basementKeyCollected.current&&!enemies.current.some(e=>e.boss&&e.alive))enterPhase5();
     }else{
-      const depthLimit=phase===5?5.45:phase===6?5.35:8.2;
+      const depthLimit=phase===5?5.45:phase===6?5.35:phase===8?6.8:8.2;
       const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
       const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:-32.0;
       player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,phase===7?21.5:65.0);
@@ -2866,7 +2824,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     {phase===1&&<group position={[-24,groundYAt(0,1),0]}><mesh position={[0,0.008,0]} rotation={[-Math.PI/2+CEMETERY_SLOPE_RAD,0,0]}><ringGeometry args={[0.48,0.56,32]}/><meshBasicMaterial color="#7d342d"/></mesh></group>}
     <group ref={player}>
       <group ref={rickBodyRef}>{characterMode==="ultra"
-        ? <Suspense fallback={null}><RickTaylorCharacterUltra motion={motion.current} equippedWeapon={equipped} onReady={()=>{ultraReadyRef.current=true;}}/></Suspense>
+        ? <Suspense fallback={<RickTaylorCharacter motion={motion.current} equippedWeapon={equipped}/>}><RickTaylorCharacterUltra motion={motion.current} equippedWeapon={equipped} onReady={()=>{ultraReadyRef.current=true;}}/></Suspense>
         : characterMode==="high"
         ? <RickTaylorCharacter3DHDPlayer motion={motion.current} equippedWeapon={equipped}/>
         : <RickTaylorCharacter motion={motion.current} equippedWeapon={equipped}/>}</group>
@@ -2889,8 +2847,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       </mesh>
     ))}
 
-    {(characterMode!=="ultra"||ultraMonstersReady||phase===8)&&enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,e.stickRot]:undefined} scale={e.boss?(phase===7?1.38:2.15):1}>
-      {phase===8&&e.boss?<DoctorWestBoss animation={e.animation} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="macheteFalling"}/>:phase===8?(characterMode==="ultra"?<Suspense fallback={<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}><MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} modelUrl={getUltraMonsterModelUrl(e,phase)} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>):phase===7&&e.boss?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind="brute" modelUrl="/splatter-boss4.glb" headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} spinning={e.spinTimer>0}/></Suspense>:<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>):characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} modelUrl={getUltraMonsterModelUrl(e,phase)} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
+    {(characterMode!=="ultra"||ultraMonstersReady)&&enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,e.stickRot]:undefined} scale={e.boss?(phase===7?1.38:2.15):1}>
+      {phase===8&&e.boss?<DoctorWestBoss animation={e.animation} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="macheteFalling"}/>:phase===8?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} modelUrl={getUltraMonsterModelUrl(e,phase)} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>):phase===7&&e.boss?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind="brute" modelUrl="/splatter-boss4.glb" headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} spinning={e.spinTimer>0}/></Suspense>:<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>):characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} modelUrl={getUltraMonsterModelUrl(e,phase)} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
       {e.boss&&phase!==7&&phase!==8&&<group>
         <mesh position={[-0.42,0.52,0.2]} rotation={[0.2,0.3,0.4]}><boxGeometry args={[0.34,0.42,0.3]}/><meshStandardMaterial color="#6b4842" roughness={0.9}/></mesh>
         <mesh position={[0.46,0.78,-0.08]} rotation={[0.4,0.1,-0.3]}><boxGeometry args={[0.28,0.5,0.26]}/><meshStandardMaterial color="#8a6251" roughness={0.9}/></mesh>

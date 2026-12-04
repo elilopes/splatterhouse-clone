@@ -292,10 +292,12 @@ const Q_ESC_R_UPLEG = new THREE.Quaternion(0.1905, -0.0452, 0.0403, 0.9798).norm
 const Q_ESC_R_LEG = new THREE.Quaternion(-0.0164, 0.0228, -0.0596, 0.9978).normalize();
 
 // 7. Grab (Throw & Piledriver) and Object Pickup/Throw
-const Q_GRAB_REACH_L_ARM = new THREE.Quaternion(0.1812, -0.6527, 0.7114, 0.1876).normalize();
-const Q_GRAB_REACH_L_FORE = new THREE.Quaternion(0.2886, 0.2088, 0.1602, 0.9206).normalize();
-const Q_GRAB_REACH_R_ARM = new THREE.Quaternion(0.1681, 0.7294, -0.6502, 0.1301).normalize();
-const Q_GRAB_REACH_R_FORE = new THREE.Quaternion(0.3840, -0.3823, 0.1262, 0.8309).normalize();
+const Q_GRAB_REACH_L_SHOULDER = new THREE.Quaternion(0, -0.1098, 0, 0.9940).normalize();
+const Q_GRAB_REACH_L_ARM = new THREE.Quaternion(0.1650, -0.6790, 0.6502, 0.2983).normalize();
+const Q_GRAB_REACH_L_FORE = new THREE.Quaternion(0.1841, 0.1105, 0, 0.9767).normalize();
+const Q_GRAB_REACH_R_SHOULDER = new THREE.Quaternion(0, 0.1098, 0, 0.9940).normalize();
+const Q_GRAB_REACH_R_ARM = new THREE.Quaternion(0.1810, 0.6769, -0.6542, 0.2846).normalize();
+const Q_GRAB_REACH_R_FORE = new THREE.Quaternion(0.2327, -0.1396, 0, 0.9625).normalize();
 
 const Q_GRAB_LIFT_L_ARM = new THREE.Quaternion(0.0827, -0.2814, 0.8946, 0.3371).normalize();
 const Q_GRAB_LIFT_L_FORE = new THREE.Quaternion(0.1844, 0.1902, 0.2100, 0.9411).normalize();
@@ -803,10 +805,10 @@ export default function RickTaylorCharacterUltra({
     let settled = false;
     const readyTimeout = window.setTimeout(() => {
       if (cancelled || settled) return;
-      console.error("[RickUltra] O GLB excedeu 12 segundos de carregamento. Mantendo Rick visível pelo fallback enquanto o download termina.");
+      console.error("[RickUltra] O GLB excedeu 25 segundos de carregamento. Mantendo Rick visível pelo fallback enquanto o download termina.");
       setLoadFailed(true);
       onReadyRef.current?.();
-    }, 12000);
+    }, 25000);
 
     loadRickUltraGltf()
       .then((gltf) => {
@@ -939,14 +941,17 @@ export default function RickTaylorCharacterUltra({
     gaitPhaseRef.current += dt * (walking ? 8.4 : 0);
     crouchGaitRef.current += dt * (motion.moving && crouchAmt > 0.01 ? 8.4 : 0);
 
-    // Closed-fist morph target blend: full tight fist on punches, firm combat fist on idle/walk/weapons, open hand on pickup/throw
+    // Closed-fist morph target blend: full tight fist on punches, open hand on grab reach & pickup/throw
+    const grabDurForFist = motion.grabStyle === "piledriver" ? 1.65 : 1.35;
+    const grabProgressForFist = motion.grabTime > 0 ? THREE.MathUtils.clamp(1 - motion.grabTime / grabDurForFist, 0, 1) : 1;
+    const grabReachOpen = motion.grabTime > 0 && grabProgressForFist < (motion.grabStyle === "piledriver" ? 0.28 : 0.24);
     const targetFist =
       unarmedPunching || superPunchActive
         ? 1
-        : objectActionActive
+        : objectActionActive || grabReachOpen
           ? 0
           : motion.grabTime > 0
-            ? 0.55
+            ? 0.65
             : 0.9;
     fistWeightRef.current = THREE.MathUtils.damp(fistWeightRef.current, targetFist, 30, dt);
     for (const mesh of rig.fistMeshes) {
@@ -1767,7 +1772,7 @@ export default function RickTaylorCharacterUltra({
       lockArmTwists(1);
       if (motion.grabStyle === "piledriver") {
         if (gp < 0.28) {
-          const reach = smoothstep(0, 0.28, gp);
+          const reach = smoothstep(0, 0.14, gp);
           setBone("Spine", 0.06 * reach, 0, 0, 1);
           setBone("Spine1", 0.08 * reach, 0, 0, 1);
           setBone("Spine2", 0.10 * reach, 0, 0, 1);
@@ -1776,6 +1781,10 @@ export default function RickTaylorCharacterUltra({
           _poseLForeQ.copy(Q_IDLE_L_FORE).slerp(Q_GRAB_REACH_L_FORE, reach);
           _poseRArmQ.copy(Q_IDLE_R_ARM).slerp(Q_GRAB_REACH_R_ARM, reach);
           _poseRForeQ.copy(Q_IDLE_R_FORE).slerp(Q_GRAB_REACH_R_FORE, reach);
+          _poseLThighQ.copy(Q_REST_HAND).slerp(Q_GRAB_REACH_L_SHOULDER, reach);
+          _poseRThighQ.copy(Q_REST_HAND).slerp(Q_GRAB_REACH_R_SHOULDER, reach);
+          setBoneQuat("LeftShoulder", _poseLThighQ, 1);
+          setBoneQuat("RightShoulder", _poseRThighQ, 1);
           setBoneQuat("LeftArm", _poseLArmQ, 1);
           setBoneQuat("LeftForeArm", _poseLForeQ, 1);
           setBoneQuat("RightArm", _poseRArmQ, 1);
@@ -1790,6 +1799,10 @@ export default function RickTaylorCharacterUltra({
           _poseLForeQ.copy(Q_GRAB_REACH_L_FORE).slerp(Q_GRAB_LIFT_L_FORE, lift);
           _poseRArmQ.copy(Q_GRAB_REACH_R_ARM).slerp(Q_GRAB_LIFT_R_ARM, lift);
           _poseRForeQ.copy(Q_GRAB_REACH_R_FORE).slerp(Q_GRAB_LIFT_R_FORE, lift);
+          _poseLThighQ.copy(Q_GRAB_REACH_L_SHOULDER).slerp(Q_REST_HAND, lift);
+          _poseRThighQ.copy(Q_GRAB_REACH_R_SHOULDER).slerp(Q_REST_HAND, lift);
+          setBoneQuat("LeftShoulder", _poseLThighQ, 1);
+          setBoneQuat("RightShoulder", _poseRThighQ, 1);
           setBoneQuat("LeftArm", _poseLArmQ, 1);
           setBoneQuat("LeftForeArm", _poseLForeQ, 1);
           setBoneQuat("RightArm", _poseRArmQ, 1);
@@ -1851,7 +1864,7 @@ export default function RickTaylorCharacterUltra({
         }
       } else {
         if (gp < 0.24) {
-          const reach = smoothstep(0, 0.24, gp);
+          const reach = smoothstep(0, 0.12, gp);
           setBone("Spine", 0.06 * reach, 0, 0, 1);
           setBone("Spine1", 0.08 * reach, 0, 0, 1);
           setBone("Spine2", 0.10 * reach, 0, 0, 1);
@@ -1860,6 +1873,10 @@ export default function RickTaylorCharacterUltra({
           _poseLForeQ.copy(Q_IDLE_L_FORE).slerp(Q_GRAB_REACH_L_FORE, reach);
           _poseRArmQ.copy(Q_IDLE_R_ARM).slerp(Q_GRAB_REACH_R_ARM, reach);
           _poseRForeQ.copy(Q_IDLE_R_FORE).slerp(Q_GRAB_REACH_R_FORE, reach);
+          _poseLThighQ.copy(Q_REST_HAND).slerp(Q_GRAB_REACH_L_SHOULDER, reach);
+          _poseRThighQ.copy(Q_REST_HAND).slerp(Q_GRAB_REACH_R_SHOULDER, reach);
+          setBoneQuat("LeftShoulder", _poseLThighQ, 1);
+          setBoneQuat("RightShoulder", _poseRThighQ, 1);
         } else if (gp < 0.68) {
           const lift = smoothstep(0.24, 0.68, gp);
           setBone("Spine", THREE.MathUtils.lerp(0.06, -0.06, lift), 0, 0, 1);
@@ -1870,6 +1887,10 @@ export default function RickTaylorCharacterUltra({
           _poseLForeQ.copy(Q_GRAB_REACH_L_FORE).slerp(Q_GRAB_LIFT_L_FORE, lift);
           _poseRArmQ.copy(Q_GRAB_REACH_R_ARM).slerp(Q_GRAB_LIFT_R_ARM, lift);
           _poseRForeQ.copy(Q_GRAB_REACH_R_FORE).slerp(Q_GRAB_LIFT_R_FORE, lift);
+          _poseLThighQ.copy(Q_GRAB_REACH_L_SHOULDER).slerp(Q_REST_HAND, lift);
+          _poseRThighQ.copy(Q_GRAB_REACH_R_SHOULDER).slerp(Q_REST_HAND, lift);
+          setBoneQuat("LeftShoulder", _poseLThighQ, 1);
+          setBoneQuat("RightShoulder", _poseRThighQ, 1);
         } else {
           const snap = Math.sin(((gp - 0.68) / 0.32) * Math.PI * 0.5);
           setBone("Spine", THREE.MathUtils.lerp(-0.06, -0.05, snap), -0.08 * snap, 0, 1);
@@ -2189,8 +2210,9 @@ export default function RickTaylorCharacterUltra({
         ? 54
         : unarmedPunching
           ? 48
-          : (activeWeapon === "shotgun" || activeWeapon === "sickle" || activeWeapon === "pipe" || activeWeapon === "machete") &&
-              motion.attackTime > 0
+          : motion.grabTime > 0 ||
+              ((activeWeapon === "shotgun" || activeWeapon === "sickle" || activeWeapon === "pipe" || activeWeapon === "machete") &&
+                motion.attackTime > 0)
             ? 38
             : jumpKickActive
               ? 38
