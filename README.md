@@ -42,16 +42,16 @@ The first prototype keeps guest progress locally. Firebase anonymous / Google au
 
 The procedural Rick is built from smooth, overlapping Three.js surfaces and is designed to be replaced by a high-quality rigged GLB while retaining the same gameplay interface. This is a technical foundation, not a recreation containing original copyrighted game assets. Add only assets you own or are licensed to use.
 
-## Protótipo jogável — build 0.3.0
+## Protótipo jogável — campanha com 8 fases
 
-A interface inicial agora apresenta o botão **Iniciar jogo**. A primeira campanha contém:
+A interface inicial apresenta a frase **“Ele foi ao inferno por amor”** logo abaixo do texto de abertura. A campanha contém oito fases:
 
 1. **Fase 01 — Terreno da mansão:** rolagem horizontal estilo beat 'em up, dividida em muro gosmento, bosque de árvores e fachada/porta da mansão. Ao alcançar a porta, o jogo troca para a fase seguinte.
-2. **Fase 02 — Interior da mansão:** salão em perspectiva 2,5D, com profundidade limitada para movimentação em um plano de combate.
+2. **Fase 02 — Interior da mansão:** salão em perspectiva 2,5D, com profundidade limitada para movimentação em um plano de combate.\n3. **Fase 03 — Corredor dos quartos:** exploração em terceira pessoa (TPS).\n4. **Fase 04 — Porão da mansão:** celas, salas de experimentos e câmara de contenção.\n5. **Fase 05 — Masmorra subterrânea:** combate lateral em túneis e salões.\n6. **Fase 06 — Cemitério:** lápides, mausoléus e mortos-vivos.\n7. **Fase 07 — Guardião da caverna:** arena de chefe.\n8. **Fase 08 — Laboratório abandonado:** instalação clandestina do parapsicólogo Dr. Henry West, com tanques de contenção, mesas de necropsia, bancadas e o experimento final.
 
-Controles: WASD ou setas para movimentar Rick; J para atacar; K para agarrar e arremessar inimigos; E para recolher uma arma próxima. A sequência da Fase 1 é mãos, cano, facão e escopeta. O cano empurra o corpo inteiro contra as paredes; o facão decapita os monstros; a escopeta explode suas cabeças. A entrada na porta da mansão inicia a segunda fase automaticamente.
+Controles: WASD ou setas para movimentar Rick; J para atacar; K para agarrar e arremessar inimigos; E para recolher uma arma próxima. A sequência da Fase 1 é mãos, cano, facão e escopeta. O cano empurra o corpo inteiro contra as paredes; o facão decapita os monstros; a escopeta explode suas cabeças. O arco de entrada `arco-entrada-casa-antiga.glb` aparece atrás de Rick no limite esquerdo do terreno; uma barreira de movimento impede que ele atravesse o arco e saia da propriedade. A entrada na porta da mansão inicia a segunda fase automaticamente. Após derrotar o Guardião da Caverna, a campanha segue para o laboratório de Dr. Henry West; a campanha termina após derrotar o experimento final e alcançar a saída.
 
-Os cenários e a versão de baixa qualidade de Rick são construídos proceduralmente com primitivas do Babylon.js. A Fase 1 já inclui inimigos com aproximação ao jogador, combate corpo a corpo, agarrão/arremesso, armas recolhíveis e efeitos de impacto construídos proceduralmente. A Fase 2 continua como arena interna 2,5D e será expandida com novos inimigos, objetos e rotas em etapas posteriores.
+Os cenários e a versão de baixa qualidade de Rick são construídos proceduralmente com React Three Fiber e Three.js. A Fase 1 já inclui inimigos com aproximação ao jogador, combate corpo a corpo, agarrão/arremesso, armas recolhíveis e efeitos de impacto construídos proceduralmente. A Fase 2 continua como arena interna 2,5D e será expandida com novos inimigos, objetos e rotas em etapas posteriores.
 
 
 ## Inimigos procedurais
