@@ -800,10 +800,19 @@ export default function RickTaylorCharacterUltra({
   useEffect(() => {
     let cancelled = false;
     let createdRig: RigInstance | null = null;
+    let settled = false;
+    const readyTimeout = window.setTimeout(() => {
+      if (cancelled || settled) return;
+      console.error("[RickUltra] O GLB excedeu 12 segundos de carregamento. Mantendo Rick visível pelo fallback enquanto o download termina.");
+      setLoadFailed(true);
+      onReadyRef.current?.();
+    }, 12000);
 
     loadRickUltraGltf()
       .then((gltf) => {
         if (cancelled) return;
+        settled = true;
+        window.clearTimeout(readyTimeout);
         try {
           createdRig = buildRigInstance(gltf);
           setRig(createdRig);
@@ -817,14 +826,17 @@ export default function RickTaylorCharacterUltra({
         }
       })
       .catch((err) => {
-        console.warn("Falha ao carregar rick-taylor-3D-2.glb, usando fallback procedural:", err);
         if (cancelled) return;
+        settled = true;
+        window.clearTimeout(readyTimeout);
+        console.error("Falha ao carregar rick-taylor-3D-2.glb, usando fallback procedural:", err);
         setLoadFailed(true);
         onReadyRef.current?.();
       });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(readyTimeout);
       if (createdRig) {
         createdRig.mixer.stopAllAction();
         createdRig.mixer.uncacheRoot(createdRig.scene);
@@ -2262,7 +2274,7 @@ export default function RickTaylorCharacterUltra({
     );
   });
 
-  if (loadFailed) {
+  if (loadFailed || !rig) {
     return <RickTaylorCharacter motion={motion} equippedWeapon={equippedWeapon} />;
   }
 
