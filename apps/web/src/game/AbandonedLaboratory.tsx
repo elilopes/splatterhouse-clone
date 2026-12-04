@@ -56,9 +56,9 @@ export function AbandonedLaboratory() {
     <pointLight position={[20,5,0]} intensity={2.1} distance={20} color="#9e353b"/>
   </group>;
 }
-export function DoctorWestBoss({animation=0}:{animation?:number}) {
+export function DoctorWestBoss({animation=0,fallen=false}:{animation?:number;fallen?:boolean}) {
   const bob=Math.sin(animation*2.2)*.04;
-  return <group position={[0,bob,0]}>
+  return <group position={[0,bob,0]} rotation={[0,0,fallen?Math.PI/2:0]}>
     <mesh position={[0,1.35,0]} castShadow><capsuleGeometry args={[.62,1.15,8,12]}/><meshStandardMaterial color="#d0c8b7" roughness={.92}/></mesh>
     <mesh position={[0,1.4,.12]}><boxGeometry args={[.82,1.15,.16]}/><meshStandardMaterial color="#5b252a"/></mesh>
     <mesh position={[0,2.45,.04]} castShadow><sphereGeometry args={[.43,16,12]}/><meshStandardMaterial color="#a77d69"/></mesh>
