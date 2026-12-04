@@ -9,6 +9,7 @@ import { CEMETERY_HANGING_TREES, CaveBossArena, CaveSkullBoss, HauntedCemetery, 
 import { WebGPURenderer } from "three/webgpu";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
 import { loadDracoGLTF } from "./characters/DracoGLTFLoader";
+import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 const RickTaylorCharacterUltra = lazy(() => import("./characters/RickTaylorCharacterUltra"));
 const MonsterCharacterUltra = lazy(() => import("./characters/MonsterCharacterUltra"));
@@ -315,6 +316,39 @@ function MansionFacade() {
   </group>;
 }
 
+function ArchEntrance() {
+  const [sceneObj, setSceneObj] = useState<THREE.Object3D | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadDracoGLTF("/arco-entrada-casa-antiga.glb", false).then((res) => {
+      if (cancelled) return;
+      const cloned = SkeletonUtils.clone(res.scene);
+      cloned.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+      setSceneObj(cloned);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  if (sceneObj) {
+    return <primitive object={sceneObj} position={[-24.2, 0, PHASE1_BACKDROP_Z_OFFSET]} scale={[1.6, 1.6, 1.6]} />;
+  }
+
+  return <group position={[-24.2, 0, PHASE1_BACKDROP_Z_OFFSET]}>
+    <mesh position={[-1.4, 3.2, 0]} castShadow receiveShadow><boxGeometry args={[0.8, 6.4, 0.9]} /><meshStandardMaterial color="#322b2a" roughness={0.92} /></mesh>
+    <mesh position={[1.4, 3.2, 0]} castShadow receiveShadow><boxGeometry args={[0.8, 6.4, 0.9]} /><meshStandardMaterial color="#322b2a" roughness={0.92} /></mesh>
+    <mesh position={[0, 6.1, 0]} castShadow receiveShadow><boxGeometry args={[3.6, 1.1, 0.95]} /><meshStandardMaterial color="#2a2221" roughness={0.95} /></mesh>
+    <mesh position={[0, 6.9, 0]} rotation={[0, Math.PI/4, 0]}><coneGeometry args={[2.2, 1.2, 4]} /><meshStandardMaterial color="#1b1619" roughness={0.9} /></mesh>
+    {[-0.9, -0.3, 0.3, 0.9].map((bx) => (
+      <mesh key={bx} position={[bx, 3.2, 0]}><cylinderGeometry args={[0.04, 0.04, 5.2, 8]} /><meshStandardMaterial color="#18181c" metalness={0.8} roughness={0.3} /></mesh>
+    ))}
+  </group>;
+}
+
 function Exterior() {
   return <group>
     <group rotation={[PHASE1_SLOPE_RAD,0,0]}>
@@ -325,6 +359,7 @@ function Exterior() {
         <ForestZone/>
         <MansionFacade/>
       </group>
+      <ArchEntrance/>
     </group>
     <mesh position={[-18,8.2,-12]}><sphereGeometry args={[1.35,24,18]}/><meshBasicMaterial color="#b4ae95"/></mesh>
   </group>;
@@ -1736,7 +1771,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         if(phase===1||phase===5||phase===6||phase===7){
           const depthLimit=phase===5?5.45:phase===1||phase===6?5.35:phase===7?8.2:1.35;
           const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
-          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:-32.0;
+          const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:phase===1?-24.0:-32.0;
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,minProgressX,phase===7?21.5:65.0);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,-depthLimit,depthLimit);
         }else{
@@ -2588,7 +2623,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       basementKeyCollected.current=true;spawnSparks(4,0.9,11);setEnemyVersion(v=>v+1);
     }
     if(phase===1){
-      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-25.5,63.8);
+      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-24.0,63.8);
       player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-5.35,5.35);
       player.current.position.y=groundYAt(player.current.position.z,1);
       player.current.visible=true;
