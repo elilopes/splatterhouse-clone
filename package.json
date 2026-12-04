@@ -12,10 +12,16 @@
     "build": "npm --prefix apps/web run build && npm --prefix apps/API run build && node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('apps/web/dist','dist',{recursive:true});\"",
     "preview": "npm --prefix apps/web run preview",
     "lint": "npx tsc --noEmit -p apps/web/tsconfig.json && npx tsc --noEmit -p apps/API/tsconfig.json",
+    "test:e2e": "playwright test",
+    "playwright:install": "playwright install --with-deps chromium",
     "android:add": "npm --prefix apps/web run android:add",
     "android:sync": "npm --prefix apps/web run android:sync"
   },
   "dependencies": {
     "three-stdlib": "^2.36.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "playwright": "^1.65.2"
   }
 }
