@@ -116,7 +116,8 @@ export default function App() {
         <section className="title-menu">
           <div className="title-atmosphere" aria-hidden="true" />
           <div className="title-content">
-            <span className="eyebrow">UM PESADELO ESTÁ APENAS COMEÇANDO</span>\n            <p className="title-tagline">Ele foi ao inferno por amor</p>
+            <span className="eyebrow">UM PESADELO ESTÁ APENAS COMEÇANDO</span>
+            <p className="title-tagline">Ele foi ao inferno por amor</p>
             <h1 className="title-logo-heading">
               <img className="title-logo" src="/assets/aistudio/splatterhouse-logo.webp" alt="SPLATTERHOUSE" />
             </h1>
@@ -152,7 +153,8 @@ export default function App() {
                 <button className={selectedStartStage===4?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(4)}><span className="direct-stage-number">04</span><strong>Porão da mansão</strong><small>Exploração e combate · 3D</small><em>INICIAR FASE</em></button>
                 <button className={selectedStartStage===5?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(5)}><span className="direct-stage-number">05</span><strong>Masmorra subterrânea</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
                 <button className={selectedStartStage===6?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(6)}><span className="direct-stage-number">06</span><strong>Cemitério</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
-                <button className={selectedStartStage===7?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(7)}><span className="direct-stage-number">07</span><strong>Guardião da caverna</strong><small>Arena de chefe · 2,5D</small><em>ENFRENTAR CHEFE</em></button>\n                <button className={selectedStartStage===8?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(8)}><span className="direct-stage-number">08</span><strong>Laboratório abandonado</strong><small>Dr. Henry West · Horror científico</small><em>INVADIR LABORATÓRIO</em></button>
+                <button className={selectedStartStage===7?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(7)}><span className="direct-stage-number">07</span><strong>Guardião da caverna</strong><small>Arena de chefe · 2,5D</small><em>ENFRENTAR CHEFE</em></button>
+                <button className={selectedStartStage===8?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(8)}><span className="direct-stage-number">08</span><strong>Laboratório abandonado</strong><small>Dr. Henry West · Horror científico</small><em>INVADIR LABORATÓRIO</em></button>
               </div>
             </section>
             <div className="title-account">
@@ -230,7 +232,8 @@ export default function App() {
               {currentPhase===4 && <p>Explore corredores estreitos, celas e salas de experimentos. Procure a rota até a câmara de contenção e enfrente a criatura deformada.</p>}
               {currentPhase===5 && <p>Beat ’em up 2,5D: movimente Rick nas quatro direções enquanto o cenário avança da esquerda para a direita.</p>}
               {currentPhase===6 && <p>Avance entre lápides, mausoléus e árvores retorcidas. Os mortos emergem do solo e a criatura formada por cadáveres aguarda no mausoléu.</p>}
-              {currentPhase===7 && <p>Entre na arena subterrânea e enfrente o Guardião da Caverna: um colosso de armadura vermelha e elmo de caveira, maior que Rick. Ataque repetidamente para esgotar sua barra de energia.</p>}\n              {currentPhase===8 && <p>Invada o laboratório abandonado do parapsicólogo Dr. Henry West. Atravesse salas de necropsia, tanques de contenção e bancadas de experimentos macabros. Enfrente as criaturas resultantes das pesquisas e o protótipo final do doutor.</p>}
+              {currentPhase===7 && <p>Entre na arena subterrânea e enfrente o Guardião da Caverna: um colosso de armadura vermelha e elmo de caveira, maior que Rick. Ataque repetidamente para esgotar sua barra de energia.</p>}
+              {currentPhase===8 && <p>Invada o laboratório abandonado do parapsicólogo Dr. Henry West. Atravesse salas de necropsia, tanques de contenção e bancadas de experimentos macabros. Enfrente as criaturas resultantes das pesquisas e o protótipo final do doutor.</p>}
               {currentPhase===3 && <p>Avance em terceira pessoa sobre o ombro pelos quartos assombrados da mansão, usando mesas e baús como cobertura contra as emboscadas das portas.</p>}
               {currentPhase===1 ? (
                 <div className="stage-list"><span className="active">01 · Muro gosmento</span><span>02 · Bosque de árvores</span><span>03 · Frente da mansão</span></div>
@@ -244,6 +247,8 @@ export default function App() {
                 <div className="stage-list"><span className="active">01 · Túneis de acesso</span><span>02 · Salões subterrâneos</span><span>03 · Saída para o cemitério</span></div>
               ) : currentPhase===6 ? (
                 <div className="stage-list"><span className="active">01 · Túmulos antigos</span><span>02 · Mausoléu</span><span>03 · Sepultura coletiva</span></div>
+              ) : currentPhase===8 ? (
+                <div className="stage-list"><span className="active">01 · Sala de necropsia</span><span>02 · Tanques de contenção</span><span>03 · Experimento de West</span></div>
               ) : (
                 <div className="stage-list"><span className="active">01 · Arena subterrânea</span><span>02 · Guardião desperto</span><span>03 · Derrote o chefe</span></div>
               )}
@@ -254,7 +259,7 @@ export default function App() {
               ) : (
                 <>
                   <p className="hint">Mover: WASD/setas ou joystick virtual · Soco/ataque: J · Agarrão: K · Pulo: Espaço · Pegar/arremessar objetos e partes de monstros: E ou G no teclado; no mobile, use PEGAR/ARREM. (ou ataque para arremessar). Recolher itens/armas no chão (Fase 01): pressione Seta para baixo ou S (ou E / G / PEGAR). Use os botões na tela com mouse ou toque.</p>
-                  <p className="hint">Sequência de armas: mãos → cano → facão → escopeta. A entrada da mansão leva à Fase 02; a escadaria leva à Fase 03; o corredor conduz ao porão, à masmorra e ao cemitério.</p>
+                  <p className="hint">Sequência de armas: mãos → cano → facão → escopeta. A entrada da mansão leva à Fase 02; a escadaria leva à Fase 03; o corredor conduz ao porão, à masmorra, ao cemitério e ao laboratório de Dr. West.</p>
                 </>
               )}
             </aside>
