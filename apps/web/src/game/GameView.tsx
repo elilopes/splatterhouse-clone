@@ -1925,7 +1925,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
       if(hits)setEnemyVersion(v=>v+1);
     }
-    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;if(monstersReady)for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;if(e.boss&&phase===7&&e.health>10){e.health-=10;onBossHealth(e.health,100);e.knocked=0.35;spawnGore(e.x,groundYAt(e.z)+0.8,e.z,16,4.8);}else{if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}}if(count)setEnemyVersion(v=>v+1);}}}
+    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;if(monstersReady)for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;if(e.boss&&(phase===7||phase===8)&&e.health>10){e.health-=10;onBossHealth(e.health,100);e.knocked=0.35;spawnGore(e.x,groundYAt(e.z)+0.8,e.z,16,4.8);}else{if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}}if(count)setEnemyVersion(v=>v+1);}}}
     if(pipeCombo.current){
       const combo=pipeCombo.current;
       combo.elapsed+=dt;
@@ -2599,6 +2599,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }else if(phase===7){
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.85,-21.5,21.5);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.85,-8.2,8.2);
+        }else if(phase===8){
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.9,-32.0,65.0);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.9,-6.8,6.8);
         }else{
           const zLimit=phase===1||phase===6?5.35:phase===5?5.45:phase===2?25.5:1.35;
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.9,-25.5,63.8);
