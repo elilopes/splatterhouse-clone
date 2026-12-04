@@ -2501,7 +2501,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       group.position.x=e.x;group.position.z=e.z;
       const contactDistance=player.current?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
       const contactReach=(phase===7||phase===8)&&e.boss?(e.spinTimer>0?2.15:1.38):1.12;
-      if(e.alive&&e.activated&&e.bodyState==="alive"&&e.knocked<=0&&e.biteCooldown<=0&&contactDistance<1.95){
+      const attackTriggerReach=phase===7&&e.boss?2.45:1.95;
+      if(e.alive&&e.activated&&e.bodyState==="alive"&&e.knocked<=0&&e.biteCooldown<=0&&contactDistance<attackTriggerReach){
         e.biteTrigger+=1;
         e.biteCooldown=1.35;
         setEnemyVersion(v=>v+1);
