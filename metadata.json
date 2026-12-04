@@ -1,0 +1,5 @@
+{
+  "name": "Splatterhouse",
+  "description": "Splatterhouse 3D arcade horror action prototype with multiple stages, 3D character models, and WebGL/Three.js graphics.",
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

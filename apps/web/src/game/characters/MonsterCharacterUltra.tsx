@@ -61,6 +61,7 @@ const MONSTER_BONE_NAMES = [
   "RightLeg",
   "RightFoot",
   "RightToeBase",
+  "FloatingTail",
   "Tail1",
   "Tail2",
   "Tail3",
@@ -272,6 +273,7 @@ type Props = {
   attackPulse?: number;
   biteTrigger?: number;
   spitTrigger?: number;
+  spinning?: boolean;
   onReady?: () => void;
 };
 
@@ -305,6 +307,7 @@ export default function MonsterCharacterUltra({
   attackPulse = 0,
   biteTrigger = 0,
   spitTrigger = 0,
+  spinning = false,
   onReady,
 }: Props) {
   const resolvedUrl = modelUrl || DEFAULT_MONSTER_GLB_URL;
@@ -553,31 +556,54 @@ export default function MonsterCharacterUltra({
 
     let tentacleCoil = 0;
     let tentacleThrust = 0;
+    let handWindup = 0;
+    let handSlash = 0;
 
     if (biteActive) {
       if (hasMouthJaw) {
         const windup = smoothPulse(biteP, 0.0, 0.28, 0.44);
         const snap = smoothPulse(biteP, 0.34, 0.50, 0.96);
-        jawOpenAngle = windup * 0.38 - snap * 0.07;
-        upperJawAngle = -windup * 0.14 + snap * 0.03;
-        tongueCurl = -windup * 0.14 + snap * 0.09;
-        mouthSpinePitch = -windup * 0.12 + snap * 0.16;
-        mouthNeckPitch = -windup * 0.12 + snap * 0.14;
+        jawOpenAngle = windup * 0.24 - snap * 0.05;
+        upperJawAngle = -windup * 0.10 + snap * 0.02;
+        tongueCurl = -windup * 0.10 + snap * 0.07;
+        mouthSpinePitch = -windup * 0.10 + snap * 0.12;
+        mouthNeckPitch = -windup * 0.10 + snap * 0.10;
+        handWindup = smoothPulse(biteP, 0.0, 0.24, 0.44);
+        handSlash = smoothPulse(biteP, 0.26, 0.50, 0.96);
       } else if (tentacleChains.length > 0 && !fallen && !pinned) {
         tentacleCoil = smoothPulse(biteP, 0.0, 0.16, 0.30);
         tentacleThrust = smoothPulse(biteP, 0.16, 0.42, 0.96);
         mouthSpinePitch = -tentacleCoil * 0.08 + tentacleThrust * 0.22;
         mouthNeckPitch = -tentacleCoil * 0.05 + tentacleThrust * 0.12;
+      } else if (!fallen && !pinned) {
+        // Headless brain monster (splatter-monstro10.glb): alternates HandAttack & HeadAttack (cabeçada)
+        const isHeadbutt = biteAnimRef.current.lastTrigger % 2 === 1;
+        if (isHeadbutt) {
+          const windup = smoothPulse(biteP, 0.0, 0.26, 0.42);
+          const headbutt = smoothPulse(biteP, 0.28, 0.48, 0.96);
+          mouthSpinePitch = -windup * 0.15 + headbutt * 0.26;
+          mouthNeckPitch = -windup * 0.18 + headbutt * 0.34;
+          handWindup = windup * 0.18;
+        } else {
+          const windup = smoothPulse(biteP, 0.0, 0.24, 0.44);
+          const strike = smoothPulse(biteP, 0.26, 0.50, 0.96);
+          mouthSpinePitch = -windup * 0.08 + strike * 0.12;
+          mouthNeckPitch = -windup * 0.06 + strike * 0.08;
+          handWindup = windup;
+          handSlash = strike;
+        }
       }
     }
 
-    if (spitActive && hasMouthJaw) {
+    if (spitActive) {
       const inhale = smoothPulse(spitP, 0.0, 0.28, 0.46);
       const blast = smoothPulse(spitP, 0.26, 0.48, 0.96);
-      const spitMouth = Math.max(inhale * 0.85, blast);
-      jawOpenAngle = Math.max(jawOpenAngle, spitMouth * 0.40);
-      upperJawAngle = Math.min(upperJawAngle, -spitMouth * 0.16);
-      tongueCurl = -spitMouth * 0.16;
+      if (hasMouthJaw) {
+        const spitMouth = Math.max(inhale * 0.85, blast);
+        jawOpenAngle = Math.max(jawOpenAngle, spitMouth * 0.40);
+        upperJawAngle = Math.min(upperJawAngle, -spitMouth * 0.16);
+        tongueCurl = -spitMouth * 0.16;
+      }
       mouthSpinePitch += -inhale * 0.16 + blast * 0.14;
       mouthNeckPitch += -inhale * 0.14 + blast * 0.06;
     }
@@ -590,12 +616,20 @@ export default function MonsterCharacterUltra({
         const fwdAxis = facesPlusX ? 1 : -1;
         slimeVfx.orb.visible = orbGrow > 0.02;
         slimeVfx.orb.scale.setScalar(0.35 + orbGrow * 0.95);
-        slimeVfx.orb.position.set(-fwdAxis * 0.06 * unitScale, 0, 0);
 
         const streamPulse = smoothPulse(spitP, 0.28, 0.45, 0.72);
         slimeVfx.stream.visible = streamPulse > 0.04;
         slimeVfx.stream.scale.set(0.4 + streamPulse * 1.45, 0.4 + streamPulse * 0.7, 0.4 + streamPulse * 0.7);
-        slimeVfx.stream.position.set(fwdAxis * (0.16 + streamPulse * 0.26) * unitScale, -0.02 * streamPulse * unitScale, 0);
+
+        if (sideYawRig) {
+          slimeVfx.orb.position.set(-fwdAxis * 0.06 * unitScale, 0, 0);
+          slimeVfx.stream.rotation.y = 0;
+          slimeVfx.stream.position.set(fwdAxis * (0.16 + streamPulse * 0.26) * unitScale, -0.02 * streamPulse * unitScale, 0);
+        } else {
+          slimeVfx.orb.position.set(0, 0, -0.06 * unitScale);
+          slimeVfx.stream.rotation.y = -Math.PI / 2;
+          slimeVfx.stream.position.set(0, -0.02 * streamPulse * unitScale, (0.16 + streamPulse * 0.26) * unitScale);
+        }
 
         for (const drop of slimeVfx.drops) {
           const dtDrop = (spitP - drop.delay) / 0.52;
@@ -603,8 +637,12 @@ export default function MonsterCharacterUltra({
             drop.mesh.visible = true;
             const travel = dtDrop * drop.speed * unitScale;
             const dropY = (drop.arcY * dtDrop - 0.58 * dtDrop * dtDrop) * unitScale;
-            const dropZ = drop.spreadZ * dtDrop * unitScale;
-            drop.mesh.position.set(fwdAxis * travel, dropY, dropZ);
+            const dropSpread = drop.spreadZ * dtDrop * unitScale;
+            if (sideYawRig) {
+              drop.mesh.position.set(fwdAxis * travel, dropY, dropSpread);
+            } else {
+              drop.mesh.position.set(dropSpread, dropY, travel);
+            }
             drop.mesh.scale.setScalar(drop.baseScale * (1 - dtDrop * 0.45));
           } else {
             drop.mesh.visible = false;
@@ -714,6 +752,8 @@ export default function MonsterCharacterUltra({
       lUpLeg.scale.setScalar(missingLeg ? 0.001 : 1);
     }
 
+    const isLeglessFloater = !lUpLeg && !rUpLeg;
+
     if (fallen || pinned) {
       if (hips && restHips) {
         hips.position.set(restHips.pos.x, restHips.pos.y - 0.32 * unitScale, restHips.pos.z);
@@ -725,10 +765,13 @@ export default function MonsterCharacterUltra({
     }
 
     if (hips && restHips) {
-      const bob = (moving ? Math.abs(Math.sin(t * 2)) * 0.045 : Math.sin(t * 0.6) * 0.012) * unitScale;
+      const bob = isLeglessFloater
+        ? (0.22 + Math.sin(t * 1.6) * 0.08 + (moving ? Math.sin(t * 2.4) * 0.04 : 0)) * unitScale
+        : (moving ? Math.abs(Math.sin(t * 2)) * 0.045 : Math.sin(t * 0.6) * 0.012) * unitScale;
       hips.position.set(restHips.pos.x, restHips.pos.y + bob, restHips.pos.z);
+      const hipPitch = isLeglessFloater ? (moving ? 0.12 : 0.04) : 0;
       const hipYaw = moving ? Math.sin(t) * 0.08 : 0;
-      _tmpEuler.set(0, hipYaw, 0);
+      _tmpEuler.set(hipPitch, hipYaw, 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
     }
@@ -789,7 +832,7 @@ export default function MonsterCharacterUltra({
     const upperJaw = bones["UpperJaw"];
     const restUpperJaw = boneRest["UpperJaw"];
     if (upperJaw && restUpperJaw) {
-      _tmpEuler.set(0, 0, upperJawAngle * pitchSign);
+      _tmpEuler.set(sideYawRig ? 0 : upperJawAngle, 0, sideYawRig ? upperJawAngle * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       upperJaw.quaternion.copy(restUpperJaw.quat).multiply(_tmpQuat);
     }
@@ -797,7 +840,7 @@ export default function MonsterCharacterUltra({
     const jaw = bones["Jaw"];
     const restJaw = boneRest["Jaw"];
     if (jaw && restJaw) {
-      _tmpEuler.set(0, 0, jawOpenAngle * pitchSign);
+      _tmpEuler.set(sideYawRig ? 0 : jawOpenAngle, 0, sideYawRig ? jawOpenAngle * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       jaw.quaternion.copy(restJaw.quat).multiply(_tmpQuat);
     }
@@ -805,48 +848,101 @@ export default function MonsterCharacterUltra({
     const tongue = bones["Tongue"];
     const restTongue = boneRest["Tongue"];
     if (tongue && restTongue) {
-      _tmpEuler.set(Math.sin(t * 1.4) * 0.04, 0, tongueCurl * pitchSign);
+      _tmpEuler.set(sideYawRig ? Math.sin(t * 1.4) * 0.04 : tongueCurl, 0, sideYawRig ? tongueCurl * pitchSign : Math.sin(t * 1.4) * 0.04);
       _tmpQuat.setFromEuler(_tmpEuler);
       tongue.quaternion.copy(restTongue.quat).multiply(_tmpQuat);
     }
 
-    // Boss4 arms & tail animation support
+    // Humanoid head, flexed arms, hand attack & tail animation support
+    const head = bones["Head"];
+    const restHead = boneRest["Head"];
     const lShoulder = bones["LeftShoulder"];
     const restLShoulder = boneRest["LeftShoulder"];
     const lArm = bones["LeftArm"];
     const restLArm = boneRest["LeftArm"];
+    const lForeArm = bones["LeftForeArm"];
+    const restLForeArm = boneRest["LeftForeArm"];
+    const lHand = bones["LeftHand"];
+    const restLHand = boneRest["LeftHand"];
     const rShoulder = bones["RightShoulder"];
     const restRShoulder = boneRest["RightShoulder"];
     const rArm = bones["RightArm"];
     const restRArm = boneRest["RightArm"];
+    const rForeArm = bones["RightForeArm"];
+    const restRForeArm = boneRest["RightForeArm"];
+    const rHand = bones["RightHand"];
+    const restRHand = boneRest["RightHand"];
     const skullCrest = bones["SkullCrest"];
     const restSkullCrest = boneRest["SkullCrest"];
 
-    const armSwing = moving ? Math.sin(t) * 0.35 : Math.sin(t * 0.6) * 0.12;
+    if (head && restHead && !headless && !brokenHead && !sideYawRig) {
+      const headPitch = Math.sin(t * 0.7) * 0.05 + mouthNeckPitch * 0.8 + attackPulse * 0.12;
+      const headYaw = (moving ? Math.sin(t * 0.5) * 0.08 : Math.sin(t * 0.35) * 0.04) + handWindup * 0.06 - handSlash * 0.08;
+      _tmpEuler.set(headPitch, headYaw, 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      head.quaternion.copy(restHead.quat).multiply(_tmpQuat);
+    }
+
+    const armSwing = spinning ? 0 : moving ? Math.sin(t) * 0.30 : Math.sin(t * 0.6) * 0.10;
+    const spinSpread = spinning ? 0.55 : 0;
     if (lShoulder && restLShoulder) {
-      _tmpEuler.set(-armSwing * 0.5, 0, 0.15 + attackPulse * 0.25);
+      _tmpEuler.set(-armSwing * 0.4 + handWindup * 0.04 - handSlash * 0.06, -handSlash * 0.04, 0.10 + attackPulse * 0.18 + spinSpread * 0.65);
       _tmpQuat.setFromEuler(_tmpEuler);
       lShoulder.quaternion.copy(restLShoulder.quat).multiply(_tmpQuat);
     }
     if (lArm && restLArm) {
-      _tmpEuler.set(-armSwing, 0, 0.22 + attackPulse * 0.35);
+      _tmpEuler.set(-armSwing - attackPulse * 0.28 + handWindup * 0.10 - handSlash * 0.26, -handSlash * 0.06, 0.14 + attackPulse * 0.24 + spinSpread);
       _tmpQuat.setFromEuler(_tmpEuler);
       lArm.quaternion.copy(restLArm.quat).multiply(_tmpQuat);
     }
+    if (lForeArm && restLForeArm) {
+      const lElbow = spinning ? -0.15 : -0.18 + (moving ? Math.cos(t) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.14 - handSlash * 0.18;
+      _tmpEuler.set(lElbow, 0, 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lForeArm.quaternion.copy(restLForeArm.quat).multiply(_tmpQuat);
+    }
+    if (lHand && restLHand) {
+      _tmpEuler.set(-handWindup * 0.14 + handSlash * 0.18, 0, 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      lHand.quaternion.copy(restLHand.quat).multiply(_tmpQuat);
+    }
     if (rShoulder && restRShoulder) {
-      _tmpEuler.set(armSwing * 0.5, 0, -0.15 - attackPulse * 0.25);
+      _tmpEuler.set(armSwing * 0.4 - handWindup * 0.06 - handSlash * 0.10, -handWindup * 0.06 + handSlash * 0.06, -0.10 - attackPulse * 0.18 - spinSpread * 0.65);
       _tmpQuat.setFromEuler(_tmpEuler);
       rShoulder.quaternion.copy(restRShoulder.quat).multiply(_tmpQuat);
     }
     if (rArm && restRArm) {
-      _tmpEuler.set(armSwing, 0, -0.22 - attackPulse * 0.35);
+      _tmpEuler.set(armSwing - attackPulse * 0.28 - handWindup * 0.28 - handSlash * 0.32, -handWindup * 0.10 + handSlash * 0.14, -0.14 - attackPulse * 0.24 - spinSpread - handWindup * 0.14);
       _tmpQuat.setFromEuler(_tmpEuler);
       rArm.quaternion.copy(restRArm.quat).multiply(_tmpQuat);
+    }
+    if (rForeArm && restRForeArm) {
+      const rElbow = spinning ? -0.15 : -0.18 - (moving ? Math.cos(t) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.26 - handSlash * 0.18;
+      _tmpEuler.set(rElbow, handSlash * 0.08, -handWindup * 0.06 + handSlash * 0.05);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rForeArm.quaternion.copy(restRForeArm.quat).multiply(_tmpQuat);
+    }
+    if (rHand && restRHand) {
+      _tmpEuler.set(-handWindup * 0.16 + handSlash * 0.18, 0, 0);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      rHand.quaternion.copy(restRHand.quat).multiply(_tmpQuat);
     }
     if (skullCrest && restSkullCrest) {
       _tmpEuler.set(Math.sin(t * 0.8) * 0.06 - attackPulse * 0.15, 0, 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       skullCrest.quaternion.copy(restSkullCrest.quat).multiply(_tmpQuat);
+    }
+
+    const floatingTail = bones["FloatingTail"];
+    const restFloatingTail = boneRest["FloatingTail"];
+    if (floatingTail && restFloatingTail) {
+      _tmpEuler.set(
+        (moving ? 0.16 : 0.08) + Math.sin(t * 1.7) * 0.08,
+        Math.sin(t * 1.3) * 0.11,
+        Math.cos(t * 1.1) * 0.04
+      );
+      _tmpQuat.setFromEuler(_tmpEuler);
+      floatingTail.quaternion.copy(restFloatingTail.quat).multiply(_tmpQuat);
     }
 
     // Articulated Tail S-wave

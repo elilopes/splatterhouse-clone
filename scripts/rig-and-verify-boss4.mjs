@@ -305,10 +305,10 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
     const y = spatialCoords[i * 3 + 1];
     const z = spatialCoords[i * 3 + 2];
     let b = -1;
-    if (x > -0.024 && x < 0.008 && y > -0.006 && y < 0.040 && z > 0.000 && z < 0.042) b = 0;
-    else if ((y > 0.058 && x > -0.024) || (y > 0.025 && z > 0.056)) b = 1;
-    else if (x > 0.027 && y > -0.026 && y < 0.015 && z > 0.022) b = 2;
-    else if (x < -0.045 && y > -0.025 && y < 0.018 && z > 0.032) b = 3;
+    if (x > -0.023 && x < 0.008 && y > -0.006 && y < 0.036 && z > 0.000 && z < 0.041) b = 0;
+    else if ((y > 0.056 && x > -0.024) || (y > 0.028 && z > 0.056)) b = 1;
+    else if ((y >= 0.000 && y < 0.018 && x > 0.022 && z > 0.014) || (y < 0.000 && y > -0.026 && x > 0.030 && z > 0.028)) b = 2;
+    else if ((y >= 0.000 && y < 0.020 && x < -0.041 && z > 0.016) || (y < 0.000 && y > -0.025 && x < -0.038 && z > 0.045)) b = 3;
     else if (x > 0.012 && y < -0.032) b = 4;
     else if (x < -0.032 && y < -0.032) b = 5;
     else if (z < -0.035 && y < 0.040) b = 6;
@@ -334,7 +334,8 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
     }
   }
 
-  // Exact geodesic depth starting at 0 around the ENTIRE Torso<->Limb seam ring!
+  // Exact geodesic depth starting at 0 around the ENTIRE Torso<->Limb/Head seam ring!
+  const headGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 1, 0);
   const leftArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 2, 0);
   const rightArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 3, 0);
   const leftLegGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 4, 0);
@@ -355,22 +356,30 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
     if (b === 0) {
       // Torso: piecewise along Y over Hips -> Spine -> Spine1 -> Spine2 -> Neck
       const spineBones = [BONE_INDEX.Hips, BONE_INDEX.Spine, BONE_INDEX.Spine1, BONE_INDEX.Spine2, BONE_INDEX.Neck];
-      const spineY = [-0.005, 0.008, 0.021, 0.033, 0.044];
+      const spineY = [-0.005, 0.008, 0.021, 0.032, 0.043];
       distributeOverChain(w, spineBones, spineY, y);
 
-      // Wide smooth shoulder transition near left (+X) / right (-X) shoulder sockets
-      const lBlend = smoothstep(-0.003, 0.022, x) * smoothstep(0.010, 0.028, y) * (1 - smoothstep(0.036, 0.048, y));
-      const rBlend = smoothstep(-0.015, -0.038, x) * smoothstep(0.010, 0.028, y) * (1 - smoothstep(0.036, 0.048, y));
-      const totalSh = clamp(lBlend + rBlend, 0, 0.85);
+      // Smoothly transition chin-to-chest bridge toward Neck so Spine2 never jumps straight to Head
+      const chinBridge = smoothstep(0.040, 0.052, z) * smoothstep(0.024, 0.034, y);
+      if (chinBridge > 0.001) {
+        for (let k = 0; k < numBones; k++) w[k] *= (1 - chinBridge);
+        w[BONE_INDEX.Neck] += chinBridge;
+      }
+
+      // Smooth shoulder transition near left (+X) / right (-X) shoulder sockets (restricted above elbow)
+      const lBlend = smoothstep(0.000, 0.021, x) * smoothstep(0.014, 0.028, y) * (1 - smoothstep(0.036, 0.048, y));
+      const rBlend = smoothstep(-0.016, -0.038, x) * smoothstep(0.014, 0.028, y) * (1 - smoothstep(0.036, 0.048, y));
+      const totalSh = clamp(lBlend + rBlend, 0, 0.88);
       if (totalSh > 0.001) {
         for (let k = 0; k < numBones; k++) w[k] *= (1 - totalSh);
         if (lBlend > 0.001) w[BONE_INDEX.LeftShoulder] += lBlend;
         if (rBlend > 0.001) w[BONE_INDEX.RightShoulder] += rBlend;
       }
     } else if (b === 1) {
-      // Head / Elongated Skull: Neck -> Head -> SkullCrest
-      const neckToHead = clamp(
-        smoothstep(0.038, 0.052, y) + smoothstep(0.044, 0.056, z),
+      // Head / Elongated Skull: starts at Neck on the Torso<->Head seam, then transitions Head -> SkullCrest
+      const headFromSeam = smoothstep(0.000, 0.014, headGeo.dist[i]);
+      const neckToHead = headFromSeam * clamp(
+        smoothstep(0.038, 0.052, y) + smoothstep(0.050, 0.062, z),
         0,
         1
       );
@@ -379,32 +388,36 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
       w[BONE_INDEX.Head] = neckToHead * (1 - crestFactor);
       w[BONE_INDEX.SkullCrest] = neckToHead * crestFactor;
     } else if (b === 2) {
-      // Left Arm (+X): wider geodesic ramp across armpit/deltoid to eliminate shear
-      const armIn = smoothstep(0.0, 0.015, leftArmGeo.dist[i]);
-      const armUpper = smoothstep(0.008, 0.024, leftArmGeo.dist[i]);
-      const shToArm = armIn * (1 - smoothstep(0.025, 0.013, y));
-      const wArm = armUpper * smoothstep(0.025, 0.013, y) * (1 - smoothstep(0.014, 0.002, y));
-      const wFore = armUpper * smoothstep(0.014, 0.002, y) * (1 - smoothstep(-0.004, -0.014, y));
-      const wHand = armUpper * smoothstep(-0.004, -0.014, y);
-      w[BONE_INDEX.LeftShoulder] = (1 - armIn) + shToArm * 0.55 + (armIn - armUpper) * 0.45;
-      w[BONE_INDEX.LeftArm] = shToArm * 0.45 + wArm;
-      w[BONE_INDEX.LeftForeArm] = wFore;
-      w[BONE_INDEX.LeftHand] = wHand;
+      // Left Arm (+X): Shoulder seam ramp (0..12mm), then full Arm -> ForeArm -> Hand chain along -Y
+      const armIn = smoothstep(0.0, 0.012, leftArmGeo.dist[i]);
+      const armChain = new Float32Array(numBones);
+      distributeOverChain(
+        armChain,
+        [BONE_INDEX.LeftArm, BONE_INDEX.LeftForeArm, BONE_INDEX.LeftHand],
+        [-0.022, -0.005, 0.010],
+        -y
+      );
+      w[BONE_INDEX.LeftShoulder] = 1 - armIn;
+      w[BONE_INDEX.LeftArm] = armIn * armChain[BONE_INDEX.LeftArm];
+      w[BONE_INDEX.LeftForeArm] = armIn * armChain[BONE_INDEX.LeftForeArm];
+      w[BONE_INDEX.LeftHand] = armIn * armChain[BONE_INDEX.LeftHand];
     } else if (b === 3) {
-      // Right Arm (-X): wider geodesic ramp across armpit/deltoid to eliminate shear
-      const armIn = smoothstep(0.0, 0.015, rightArmGeo.dist[i]);
-      const armUpper = smoothstep(0.008, 0.024, rightArmGeo.dist[i]);
-      const shToArm = armIn * (1 - smoothstep(0.027, 0.015, y));
-      const wArm = armUpper * smoothstep(0.027, 0.015, y) * (1 - smoothstep(0.016, 0.004, y));
-      const wFore = armUpper * smoothstep(0.016, 0.004, y) * (1 - smoothstep(-0.002, -0.012, y));
-      const wHand = armUpper * smoothstep(-0.002, -0.012, y);
-      w[BONE_INDEX.RightShoulder] = (1 - armIn) + shToArm * 0.55 + (armIn - armUpper) * 0.45;
-      w[BONE_INDEX.RightArm] = shToArm * 0.45 + wArm;
-      w[BONE_INDEX.RightForeArm] = wFore;
-      w[BONE_INDEX.RightHand] = wHand;
+      // Right Arm (-X): Shoulder seam ramp (0..12mm), then full Arm -> ForeArm -> Hand chain along -Y
+      const armIn = smoothstep(0.0, 0.012, rightArmGeo.dist[i]);
+      const armChain = new Float32Array(numBones);
+      distributeOverChain(
+        armChain,
+        [BONE_INDEX.RightArm, BONE_INDEX.RightForeArm, BONE_INDEX.RightHand],
+        [-0.024, -0.007, 0.009],
+        -y
+      );
+      w[BONE_INDEX.RightShoulder] = 1 - armIn;
+      w[BONE_INDEX.RightArm] = armIn * armChain[BONE_INDEX.RightArm];
+      w[BONE_INDEX.RightForeArm] = armIn * armChain[BONE_INDEX.RightForeArm];
+      w[BONE_INDEX.RightHand] = armIn * armChain[BONE_INDEX.RightHand];
     } else if (b === 4) {
-      // Left Leg (+X): starts cleanly with Hips->LeftUpLeg at hip seam (d=0..10mm), then Knee/Foot/Toe
-      const hipIn = smoothstep(0.0, 0.010, leftLegGeo.dist[i]);
+      // Left Leg (+X): wide hip seam ramp (d=0..16mm), then Knee/Foot/Toe
+      const hipIn = smoothstep(0.0, 0.016, leftLegGeo.dist[i]);
       const wUp = 1 - smoothstep(-0.038, -0.050, y);
       const wLeg = smoothstep(-0.038, -0.050, y) * (1 - smoothstep(-0.074, -0.083, y));
       const wFootArea = smoothstep(-0.074, -0.083, y);
@@ -415,8 +428,8 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
       w[BONE_INDEX.LeftFoot] = wFootArea * (1 - toeBlend);
       w[BONE_INDEX.LeftToeBase] = wFootArea * toeBlend;
     } else if (b === 5) {
-      // Right Leg (-X): starts cleanly with Hips->RightUpLeg at hip seam (d=0..10mm), then Knee/Foot/Toe
-      const hipIn = smoothstep(0.0, 0.010, rightLegGeo.dist[i]);
+      // Right Leg (-X): wide hip seam ramp (d=0..16mm), then Knee/Foot/Toe
+      const hipIn = smoothstep(0.0, 0.016, rightLegGeo.dist[i]);
       const wUp = 1 - smoothstep(-0.038, -0.050, y);
       const wLeg = smoothstep(-0.038, -0.050, y) * (1 - smoothstep(-0.074, -0.083, y));
       const wFootArea = smoothstep(-0.074, -0.083, y);
@@ -663,30 +676,37 @@ function verifyDeformations(meshData, jointsArr, weightsArr, invBinds) {
     }
     const legGap = minLeftX - maxRightX;
 
-    // Check forearm/hand vs lateral leg separation
-    let minLeftArmToLeg = 1e9, minRightArmToLeg = 1e9;
-    let lLegMaxX = -1e9, rLegMinX = 1e9;
-    for (let i = 0; i < numPoints; i += 4) {
-      const ry = positions[i * 3 + 1];
-      const rx = positions[i * 3];
-      if (ry < -0.015 && ry > -0.045) {
-        if (rx > 0.008) lLegMaxX = Math.max(lLegMaxX, deformed[i * 3]);
-        if (rx < -0.025) rLegMinX = Math.min(rLegMinX, deformed[i * 3]);
+    // Check 3D clearance between hands (LeftHand/RightHand) and legs (LeftUpLeg/RightUpLeg)
+    let minLeftArmToLeg3D = 1e9, minRightArmToLeg3D = 1e9;
+    const lLegPts = [], rLegPts = [];
+    for (let i = 0; i < numPoints; i += 8) {
+      const dom = jointsArr[i * 4];
+      if (dom === BONE_INDEX.LeftUpLeg || dom === BONE_INDEX.LeftLeg) {
+        lLegPts.push([deformed[i * 3], deformed[i * 3 + 1], deformed[i * 3 + 2]]);
+      } else if (dom === BONE_INDEX.RightUpLeg || dom === BONE_INDEX.RightLeg) {
+        rLegPts.push([deformed[i * 3], deformed[i * 3 + 1], deformed[i * 3 + 2]]);
       }
     }
-    for (let i = 0; i < numPoints; i += 4) {
-      const ry = positions[i * 3 + 1];
-      const rx = positions[i * 3];
-      if (ry < 0.008 && ry > -0.026) {
-        if (rx > 0.026) minLeftArmToLeg = Math.min(minLeftArmToLeg, deformed[i * 3] - lLegMaxX);
-        if (rx < -0.044) minRightArmToLeg = Math.min(minRightArmToLeg, rLegMinX - deformed[i * 3]);
+    for (let i = 0; i < numPoints; i += 8) {
+      const dom = jointsArr[i * 4];
+      const ax = deformed[i * 3], ay = deformed[i * 3 + 1], az = deformed[i * 3 + 2];
+      if (dom === BONE_INDEX.LeftHand) {
+        for (const [lx, ly, lz] of lLegPts) {
+          const d = Math.hypot(ax - lx, ay - ly, az - lz);
+          if (d < minLeftArmToLeg3D) minLeftArmToLeg3D = d;
+        }
+      } else if (dom === BONE_INDEX.RightHand) {
+        for (const [lx, ly, lz] of rLegPts) {
+          const d = Math.hypot(ax - lx, ay - ly, az - lz);
+          if (d < minRightArmToLeg3D) minRightArmToLeg3D = d;
+        }
       }
     }
 
     console.log(
-      `[VerifyDeform-Boss4] Pose "${poseName}": maxEdgeStretch=${maxStretch.toFixed(3)}x, >1.85x=${extremePct.toFixed(4)}%, legGap=${(legGap * 1000).toFixed(2)}mm, armGap=(L:${(minLeftArmToLeg * 1000).toFixed(1)},R:${(minRightArmToLeg * 1000).toFixed(1)})mm`
+      `[VerifyDeform-Boss4] Pose "${poseName}": maxEdgeStretch=${maxStretch.toFixed(3)}x, >1.85x=${extremePct.toFixed(4)}%, legGap=${(legGap * 1000).toFixed(2)}mm, armLeg3DClearance=(L:${(minLeftArmToLeg3D * 1000).toFixed(1)},R:${(minRightArmToLeg3D * 1000).toFixed(1)})mm`
     );
-    if (worst.length > 0 && maxStretch > 2.2) {
+    if (worst.length > 0 && maxStretch > 1.85) {
       for (const w of worst.slice(0, 3)) {
         console.log(
           `   edge ${w.ratio.toFixed(2)}x rLen=${(w.rLen * 1000).toFixed(3)}mm u=(${w.uPos.map(n => n.toFixed(4)).join(",")}) [${w.uB[0]}:${w.uB[1].toFixed(2)},${w.uB[2]}:${w.uB[3].toFixed(2)}] v=(${w.vPos.map(n => n.toFixed(4)).join(",")}) [${w.vB[0]}:${w.vB[1].toFixed(2)},${w.vB[2]}:${w.vB[3].toFixed(2)}]`

@@ -136,7 +136,7 @@ export default function App() {
                 onClick={() => setIsGlbViewerOpen(true)}
                 style={{ background: "#4a1f24", border: "1px solid #b84545", color: "#f7efe8", padding: "0.75rem 1.5rem", borderRadius: "6px", fontWeight: "bold", cursor: "pointer", width: "100%", fontSize: "0.95rem" }}
               >
-                VISUALIZADOR DE MODELOS 3D GLB (DRACO)
+                View GLB 3D
               </button>
             </div>
             <GlbViewerModal isOpen={isGlbViewerOpen} onClose={() => setIsGlbViewerOpen(false)} />

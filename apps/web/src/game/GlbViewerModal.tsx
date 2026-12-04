@@ -106,10 +106,12 @@ function ModelScene({
   url,
   activeAnimation,
   onStats,
+  onLoadingChange,
 }: {
   url: string;
   activeAnimation: string;
   onStats: (stats: ModelStats | null, error: string | null) => void;
+  onLoadingChange: (isLoading: boolean) => void;
 }) {
   const [sceneObj, setSceneObj] = useState<THREE.Object3D | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,6 +127,7 @@ function ModelScene({
     let cancelled = false;
     let mountedSlimeRig: ViewerSlimeRig | null = null;
     setLoading(true);
+    onLoadingChange(true);
     setSceneObj(null);
     mixerRef.current = null;
     activeActionRef.current = null;
@@ -228,6 +231,7 @@ function ModelScene({
 
         setSceneObj(cloned);
         setLoading(false);
+        onLoadingChange(false);
 
         onStats(
           {
@@ -245,6 +249,7 @@ function ModelScene({
       .catch((err) => {
         if (cancelled) return;
         setLoading(false);
+        onLoadingChange(false);
         setSceneObj(null);
         onStats(null, err instanceof Error ? err.message : String(err));
       });
@@ -350,6 +355,7 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
   const [selectedUrl, setSelectedUrl] = useState(AVAILABLE_GLB_FILES[0].url);
   const [stats, setStats] = useState<ModelStats | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [activeAnimation, setActiveAnimation] = useState("Idle");
 
@@ -361,73 +367,61 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
     }
   }, [stats, activeAnimation]);
 
+  const isMobile = typeof window !== "undefined" && window.innerWidth <= 850;
   if (!isOpen) return null;
 
   return (
-    <div className="pause-overlay" style={{ display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, background: "rgba(10, 5, 8, 0.92)", backdropFilter: "blur(8px)" }}>
-      <div style={{ width: "90%", maxWidth: "1100px", height: "85vh", background: "#181216", border: "1px solid #522d33", borderRadius: "10px", display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 12px 40px rgba(0,0,0,0.8)" }}>
-        
+    <div className="glb-viewer-backdrop">
+      <div className="glb-viewer-modal">
         {/* Header */}
-        <div style={{ padding: "1rem 1.5rem", borderBottom: "1px solid #3c1f24", display: "flex", alignItems: "center", justifyContent: "space-between", background: "#21151a" }}>
+        <div className="glb-viewer-header">
           <div>
-            <span style={{ fontSize: "0.75rem", letterSpacing: "2px", color: "#b84545", textTransform: "uppercase", fontWeight: "bold" }}>Visualizador 3D</span>
-            <h2 style={{ margin: 0, fontSize: "1.4rem", color: "#f7efe8", fontFamily: "serif" }}>Visualizador de Arquivos GLB / DRACO</h2>
+            <span className="glb-viewer-eyebrow">Visualizador 3D</span>
+            <h2 className="glb-viewer-title">Modelos 3D GLB / DRACO</h2>
           </div>
           <button
             onClick={onClose}
-            style={{ background: "#873b36", color: "#fff", border: "none", padding: "0.5rem 1.25rem", borderRadius: "4px", fontWeight: "bold", cursor: "pointer", fontSize: "0.9rem" }}
+            aria-label="X"
+            className="glb-viewer-close"
           >
-            FECHAR ✕
+            ✕
           </button>
         </div>
 
         {/* Content Body */}
-        <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-          
+        <div className="glb-viewer-body">
           {/* Sidebar / File selector */}
-          <div style={{ width: "320px", background: "#140e11", borderRight: "1px solid #3c1f24", padding: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem", overflowY: "auto" }}>
-            <label style={{ fontSize: "0.85rem", fontWeight: "bold", color: "#d0b8b8" }}>Selecione o modelo 3D (.glb):</label>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          <div className="glb-viewer-sidebar">
+            <label className="glb-viewer-label">Selecione o modelo 3D (.glb):</label>
+            <div className="glb-viewer-models">
               {AVAILABLE_GLB_FILES.map((file) => (
                 <button
                   key={file.url}
-                  onClick={() => setSelectedUrl(file.url)}
-                  style={{
-                    textAlign: "left",
-                    padding: "0.75rem 1rem",
-                    background: selectedUrl === file.url ? "#3c1a1e" : "#1e151a",
-                    border: selectedUrl === file.url ? "1px solid #b84545" : "1px solid #2d1c21",
-                    color: selectedUrl === file.url ? "#fff" : "#b8acaa",
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                    fontWeight: selectedUrl === file.url ? "bold" : "normal",
-                    transition: "all 0.2s",
+                  onClick={() => {
+                    if (file.url !== selectedUrl) {
+                      setIsLoading(true);
+                      setStats(null);
+                      setErrorMsg(null);
+                      setSelectedUrl(file.url);
+                    }
                   }}
+                  className={`glb-viewer-model-btn${selectedUrl === file.url ? " active" : ""}`}
                 >
                   {file.name}
-                  <div style={{ fontSize: "0.7rem", color: "#826a6a", marginTop: "2px" }}>{file.url}</div>
+                  <div className="glb-viewer-model-url">{file.url}</div>
                 </button>
               ))}
             </div>
 
             {stats && stats.animationNames.length > 0 && (
-              <div style={{ background: "#1b1115", padding: "0.85rem", borderRadius: "6px", border: "1px solid #321c22" }}>
-                <div style={{ fontSize: "0.8rem", fontWeight: "bold", color: "#f0dfd4", marginBottom: "0.5rem" }}>Animações do Rig:</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+              <div className="glb-viewer-anim-box">
+                <div className="glb-viewer-anim-title">Animações do Rig:</div>
+                <div className="glb-viewer-anim-list">
                   {stats.animationNames.map((animName) => (
                     <button
                       key={animName}
                       onClick={() => setActiveAnimation(animName)}
-                      style={{
-                        padding: "0.35rem 0.65rem",
-                        background: activeAnimation === animName ? "#873b36" : "#26181e",
-                        border: activeAnimation === animName ? "1px solid #d45b52" : "1px solid #3d242c",
-                        color: activeAnimation === animName ? "#fff" : "#cbbaba",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                        fontSize: "0.78rem",
-                        fontWeight: activeAnimation === animName ? "bold" : "normal",
-                      }}
+                      className={`glb-viewer-anim-btn${activeAnimation === animName ? " active" : ""}`}
                     >
                       {animName}
                     </button>
@@ -436,25 +430,25 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
               </div>
             )}
 
-            <div style={{ marginTop: "auto", background: "#1b1115", padding: "1rem", borderRadius: "6px", border: "1px solid #321c22" }}>
-              <h3 style={{ margin: "0 0 0.5rem 0", fontSize: "0.9rem", color: "#f0dfd4" }}>Estatísticas do Modelo</h3>
+            <div className="glb-viewer-stats">
+              <h3>Estatísticas do Modelo</h3>
               {errorMsg ? (
-                <p style={{ margin: 0, fontSize: "0.8rem", color: "#ff5a4f" }}>{errorMsg}</p>
+                <p className="glb-viewer-stats-msg error">{errorMsg}</p>
               ) : stats ? (
-                <div style={{ fontSize: "0.8rem", display: "flex", flexDirection: "column", gap: "0.3rem", color: "#c4b2b2" }}>
+                <div className="glb-viewer-stats-grid">
                   <div>Vértices: <strong>{stats.vertices.toLocaleString()}</strong></div>
-                  <div>Faces / Polígonos: <strong>{stats.faces.toLocaleString()}</strong></div>
-                  <div>Malhas (Meshes): <strong>{stats.meshes}</strong></div>
+                  <div>Faces: <strong>{stats.faces.toLocaleString()}</strong></div>
+                  <div>Malhas: <strong>{stats.meshes}</strong></div>
                   <div>Materiais: <strong>{stats.materials}</strong></div>
-                  <div>Ossos (Bones): <strong>{stats.bones}</strong></div>
+                  <div>Ossos: <strong>{stats.bones}</strong></div>
                   <div>Animações: <strong>{stats.animations}</strong></div>
                 </div>
               ) : (
-                <p style={{ margin: 0, fontSize: "0.8rem", color: "#8a7575" }}>Carregando modelo e decodificando Draco...</p>
+                <p className="glb-viewer-stats-msg">Carregando o personagem 3D...</p>
               )}
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "#c4b2b2" }}>
+            <div className="glb-viewer-autorotate">
               <input
                 type="checkbox"
                 id="autoRotate"
@@ -466,8 +460,8 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
           </div>
 
           {/* 3D Viewport */}
-          <div style={{ flex: 1, position: "relative", background: "#0c080b" }}>
-            <Canvas camera={{ position: [0, 1.5, 4.5], fov: 50 }}>
+          <div className="glb-viewer-viewport">
+            <Canvas camera={{ position: isMobile ? [0, 1.35, 5.4] : [0, 1.5, 4.5], fov: 50 }}>
               <ambientLight intensity={1.35} />
               <hemisphereLight args={["#ffe8dc", "#2a1620", 1.15]} />
               <directionalLight position={[5, 8, 5]} intensity={1.9} castShadow />
@@ -477,20 +471,34 @@ export default function GlbViewerModal({ isOpen, onClose }: Props) {
                 url={selectedUrl}
                 activeAnimation={activeAnimation}
                 onStats={(st, err) => { setStats(st); setErrorMsg(err); }}
+                onLoadingChange={setIsLoading}
               />
-              <OrbitControls autoRotate={autoRotate} autoRotateSpeed={2.0} enablePan enableZoom enableRotate />
+              <OrbitControls
+                autoRotate={autoRotate}
+                autoRotateSpeed={2.0}
+                rotateSpeed={isMobile ? 0.65 : 1.0}
+                zoomSpeed={isMobile ? 0.65 : 1.0}
+                enablePan
+                enableZoom
+                enableRotate
+              />
               <gridHelper args={[20, 20, "#522d33", "#28171c"]} position={[0, -1.0, 0]} />
             </Canvas>
 
+            {isLoading && !errorMsg && (
+              <div className="glb-viewer-loading-overlay" role="status" aria-live="polite">
+                <div className="glb-viewer-loading-spinner" aria-hidden="true" />
+                <span>Carregando o personagem 3D...</span>
+              </div>
+            )}
+
             {errorMsg && (
-              <div style={{ position: "absolute", top: "1rem", left: "1rem", right: "1rem", background: "rgba(135, 59, 54, 0.9)", color: "#fff", padding: "1rem", borderRadius: "6px", fontSize: "0.9rem" }}>
+              <div className="glb-viewer-error-banner">
                 <strong>Erro ao carregar arquivo GLB:</strong> {errorMsg}
               </div>
             )}
           </div>
-
         </div>
-
       </div>
     </div>
   );
