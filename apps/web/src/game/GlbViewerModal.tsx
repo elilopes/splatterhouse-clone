@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Center } from "@react-three/drei";
 import * as THREE from "three";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
-import { loadDracoGLTF } from "./characters/DracoGLTFLoader";
+import { loadDracoGLTF, precompileGLTFShaders } from "./characters/DracoGLTFLoader";
 
 const AVAILABLE_GLB_FILES = [
   { name: "Rick Taylor 3D (Ultra)", url: "/rick-taylor-3D-2.glb" },
@@ -122,6 +122,9 @@ function ModelScene({
   const slimeRigRef = useRef<ViewerSlimeRig | null>(null);
   const activeAnimNameRef = useRef(activeAnimation);
   activeAnimNameRef.current = activeAnimation;
+  const { gl, scene, camera } = useThree();
+  const threeRef = useRef({ gl, scene, camera });
+  threeRef.current = { gl, scene, camera };
 
   useEffect(() => {
     let cancelled = false;
@@ -136,7 +139,7 @@ function ModelScene({
     onStats(null, null);
 
     loadDracoGLTF(url, false)
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return;
         const cloned = SkeletonUtils.clone(res.scene);
         cloned.updateMatrixWorld(true);
@@ -228,6 +231,10 @@ function ModelScene({
           action.play();
           activeActionRef.current = action;
         }
+
+        const { gl: rGl, scene: rScene, camera: rCamera } = threeRef.current;
+        await precompileGLTFShaders(cloned, rGl, rCamera, rScene);
+        if (cancelled) return;
 
         setSceneObj(cloned);
         setLoading(false);

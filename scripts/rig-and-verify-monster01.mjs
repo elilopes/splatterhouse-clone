@@ -853,7 +853,7 @@ function buildAnimationClips() {
 
 async function main() {
   const root = process.cwd();
-  const srcPath = join(root, "public/splatter-monstro01.glb");
+  const srcPath = join(root, "apps/web/public/splatter-monstro01.glb");
   console.log(`[RigMonster01] Lendo ${srcPath}...`);
   const rawBuffer = await readFile(srcPath);
   const { json: origJson, bin: origBin } = readGLB(rawBuffer);
@@ -1187,7 +1187,6 @@ async function main() {
 
   const outGlb = writeGLB(outJson, finalBin);
   const targets = [
-    join(root, "public/splatter-monstro01.glb"),
     join(root, "apps/web/public/splatter-monstro01.glb"),
   ];
   for (const t of targets) {

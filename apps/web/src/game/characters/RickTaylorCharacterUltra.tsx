@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal, useFrame } from "@react-three/fiber";
+import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { loadDracoGLTF } from "./DracoGLTFLoader";
+import { loadDracoGLTF, precompileGLTFShaders } from "./DracoGLTFLoader";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { RickMotion, RickWeaponId } from "./RickTaylorCharacter";
 import RickTaylorCharacter from "./RickTaylorCharacter";
@@ -157,23 +157,23 @@ const Q_PUNCH_EXT_L_HAND = new THREE.Quaternion(-0.3893, -0.0834, -0.0526, 0.915
 const Q_REST_HAND = new THREE.Quaternion(0, 0, 0, 1);
 
 // 2. Straight Punch & Super Punch (Right + Verified Mirrored Left + Forward Slide Stance)
-const Q_PUNCH_WIND_R_ARM = new THREE.Quaternion(0.0002, 0.0049, -0.0206, 0.9998).normalize();
+const Q_PUNCH_WIND_R_ARM = new THREE.Quaternion(0.3887, -0.2207, -0.2066, 0.8704).normalize();
 const Q_PUNCH_WIND_R_FORE = new THREE.Quaternion(-0.5439, 0.6719, -0.0849, 0.4954).normalize();
-const Q_PUNCH_MID_R_ARM = new THREE.Quaternion(-0.5471, 0.3428, -0.1691, 0.7447).normalize();
-const Q_PUNCH_MID_R_FORE = new THREE.Quaternion(0.0810, -0.0317, 0.0620, 0.9943).normalize();
-const Q_PUNCH_EXT_R_ARM = new THREE.Quaternion(-0.3079, 0.3260, -0.6404, 0.6236).normalize();
-const Q_PUNCH_EXT_R_FORE = new THREE.Quaternion(0.3528, -0.2420, 0.1948, 0.8826).normalize();
+const Q_PUNCH_MID_R_ARM = new THREE.Quaternion(-0.0453, 0.0568, -0.4871, 0.8703).normalize();
+const Q_PUNCH_MID_R_FORE = new THREE.Quaternion(0.2327, -0.1396, 0, 0.9625).normalize();
+const Q_PUNCH_EXT_R_ARM = new THREE.Quaternion(-0.3088, 0.2113, -0.4272, 0.8231).normalize();
+const Q_PUNCH_EXT_R_FORE = new THREE.Quaternion(0.2327, -0.1396, 0, 0.9625).normalize();
 const Q_GUARD_L_ARM = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.12, 0.25, -0.95, "XYZ"));
 const Q_GUARD_L_FORE = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.75, -0.35, -1.10, "XYZ"));
 const Q_COUNTER_L_ARM = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0.15, -0.35, "XYZ"));
 const Q_COUNTER_L_FORE = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.15, 0, -0.20, "XYZ"));
 
-const Q_PUNCH_WIND_L_ARM = new THREE.Quaternion(0.1142, 0.0790, 0.0618, 0.9884).normalize();
+const Q_PUNCH_WIND_L_ARM = new THREE.Quaternion(0.3887, 0.2207, 0.2066, 0.8704).normalize();
 const Q_PUNCH_WIND_L_FORE = new THREE.Quaternion(-0.8547, -0.4460, -0.1477, 0.2206).normalize();
-const Q_PUNCH_MID_L_ARM = new THREE.Quaternion(-0.5162, -0.3607, 0.1768, 0.7565).normalize();
-const Q_PUNCH_MID_L_FORE = new THREE.Quaternion(0.0150, 0.0937, 0.1653, 0.9817).normalize();
-const Q_PUNCH_EXT_L_ARM = new THREE.Quaternion(-0.3201, -0.2275, 0.5881, 0.7071).normalize();
-const Q_PUNCH_EXT_L_FORE = new THREE.Quaternion(0.1823, 0.1320, 0.1014, 0.9690).normalize();
+const Q_PUNCH_MID_L_ARM = new THREE.Quaternion(-0.0453, -0.0568, 0.4871, 0.8703).normalize();
+const Q_PUNCH_MID_L_FORE = new THREE.Quaternion(0.1841, 0.1105, 0, 0.9767).normalize();
+const Q_PUNCH_EXT_L_ARM = new THREE.Quaternion(-0.3088, -0.2113, 0.4272, 0.8231).normalize();
+const Q_PUNCH_EXT_L_FORE = new THREE.Quaternion(0.1841, 0.1105, 0, 0.9767).normalize();
 const Q_GUARD_R_ARM = new THREE.Quaternion(-0.4880, 0.2753, -0.0260, 0.8279).normalize();
 const Q_GUARD_R_FORE = new THREE.Quaternion(-0.2220, 0.1862, -0.0981, 0.9521).normalize();
 const Q_COUNTER_R_ARM = new THREE.Quaternion(-0.0611, 0.0308, 0.0119, 0.9976).normalize();
@@ -272,14 +272,16 @@ const Q_JK_R_LEG = new THREE.Quaternion(0.7881, -0.1638, 0.2536, 0.5364).normali
 
 // 6. Slide, Escorrao
 
-const Q_SLIDE_L_ARM = new THREE.Quaternion(0.2915, -0.7101, 0.5187, 0.3764).normalize();
-const Q_SLIDE_L_FORE = new THREE.Quaternion(0.5285, 0.4123, 0.3501, 0.6543).normalize();
-const Q_SLIDE_R_ARM = new THREE.Quaternion(0.2481, 0.7857, -0.4578, 0.3341).normalize();
-const Q_SLIDE_R_FORE = new THREE.Quaternion(0.2856, -0.7121, -0.2145, 0.6044).normalize();
-const Q_SLIDE_L_UPLEG = new THREE.Quaternion(-0.6318, -0.0740, -0.1048, 0.7644).normalize();
-const Q_SLIDE_L_LEG = new THREE.Quaternion(-0.1017, -0.0305, 0.0162, 0.9942).normalize();
-const Q_SLIDE_R_UPLEG = new THREE.Quaternion(-0.6534, 0.0200, 0.0438, 0.7555).normalize();
-const Q_SLIDE_R_LEG = new THREE.Quaternion(0.7378, -0.0321, -0.1019, 0.6665).normalize();
+const Q_SLIDE_L_ARM = new THREE.Quaternion(0.26, -0.58, 0.62, 0.46).normalize();
+const Q_SLIDE_L_FORE = new THREE.Quaternion(0.42, 0.24, 0.28, 0.83).normalize();
+const Q_SLIDE_R_ARM = new THREE.Quaternion(0.24, 0.62, -0.58, 0.48).normalize();
+const Q_SLIDE_R_FORE = new THREE.Quaternion(0.32, -0.45, -0.18, 0.81).normalize();
+const Q_SLIDE_L_UPLEG = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.09, -0.02, -0.06, "XYZ"));
+const Q_SLIDE_L_LEG = new THREE.Quaternion(0, 0, 0, 1);
+const Q_SLIDE_L_FOOT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, 0, 0, "XYZ"));
+const Q_SLIDE_R_UPLEG = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.09, 0.02, 0.06, "XYZ"));
+const Q_SLIDE_R_LEG = new THREE.Quaternion(0, 0, 0, 1);
+const Q_SLIDE_R_FOOT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, 0, 0, "XYZ"));
 
 const Q_ESC_L_ARM = new THREE.Quaternion(0.3747, -0.2918, 0.0582, 0.8781).normalize();
 const Q_ESC_L_FORE = new THREE.Quaternion(-0.8539, -0.1767, 0.3617, 0.3297).normalize();
@@ -671,6 +673,13 @@ function buildRigInstance(gltf: GLTF): RigInstance {
   const sockRightObj = scene.getObjectByName("WeaponSocket_RightHand") ?? null;
   const sockLeftObj = scene.getObjectByName("WeaponSocket_LeftHand") ?? null;
 
+  const isMobile =
+    typeof window !== "undefined" &&
+    ((window.matchMedia?.("(max-width: 850px)").matches ?? window.innerWidth <= 850) ||
+      (window.matchMedia?.("(pointer: coarse)").matches ?? false) ||
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 0 && window.innerWidth <= 1180));
+
   scene.traverse((obj) => {
     if (boneNameSet.has(obj.name)) {
       const name = obj.name as BoneName;
@@ -683,19 +692,27 @@ function buildRigInstance(gltf: GLTF): RigInstance {
 
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = !isMobile;
+      mesh.receiveShadow = !isMobile;
       mesh.frustumCulled = false;
 
-      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
-        const clonedGeo = buildClosedFistMorphTarget(
-          obj as THREE.SkinnedMesh,
-          sockRightObj,
-          sockLeftObj
-        );
-        if (clonedGeo) {
-          clonedGeometries.push(clonedGeo);
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh && !isMobile) {
+        if (mesh.geometry.morphAttributes?.position?.length) {
+          mesh.updateMorphTargets();
+          if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length > 0) {
+            mesh.morphTargetInfluences[0] = 0.9;
+          }
           fistMeshes.push(mesh);
+        } else {
+          const clonedGeo = buildClosedFistMorphTarget(
+            obj as THREE.SkinnedMesh,
+            sockRightObj,
+            sockLeftObj
+          );
+          if (clonedGeo) {
+            clonedGeometries.push(clonedGeo);
+            fistMeshes.push(mesh);
+          }
         }
       }
 
@@ -773,18 +790,43 @@ type Props = {
   motion: RickMotion;
   equippedWeapon?: RickWeaponId | null;
   onReady?: () => void;
+  phase?: number;
 };
 
 export default function RickTaylorCharacterUltra({
   motion,
   equippedWeapon = null,
   onReady,
+  phase = 1,
 }: Props) {
   const root = useRef<THREE.Group>(null);
   const muzzleRef = useRef<THREE.Group>(null);
   const weaponWrapRef = useRef<THREE.Group>(null);
   const [rig, setRig] = useState<RigInstance | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    if (!rig) return;
+    const isTrans = phase === 3 || phase === 9;
+    for (const entry of rig.materials) {
+      entry.mat.transparent = isTrans;
+      entry.mat.opacity = isTrans ? 0.58 : 1.0;
+      if (isTrans) {
+        entry.mat.emissive.set("#4ce6ff");
+        entry.mat.emissiveIntensity = 0.75;
+        entry.mat.roughness = 0.22;
+      } else {
+        entry.mat.emissive.copy(entry.baseEmissive);
+        entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+        entry.mat.roughness = entry.baseRoughness;
+      }
+      entry.mat.needsUpdate = true;
+    }
+  }, [rig, phase]);
+
+  const { gl, scene, camera } = useThree();
+  const threeRef = useRef({ gl, scene, camera });
+  threeRef.current = { gl, scene, camera };
 
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
@@ -811,12 +853,15 @@ export default function RickTaylorCharacterUltra({
     }, 25000);
 
     loadRickUltraGltf()
-      .then((gltf) => {
+      .then(async (gltf) => {
         if (cancelled) return;
         settled = true;
         window.clearTimeout(readyTimeout);
         try {
           createdRig = buildRigInstance(gltf);
+          const { gl: rGl, scene: rScene, camera: rCamera } = threeRef.current;
+          await precompileGLTFShaders(createdRig.scene, rGl, rCamera, rScene);
+          if (cancelled) return;
           setRig(createdRig);
           setLoadFailed(false);
           onReadyRef.current?.();
@@ -914,7 +959,12 @@ export default function RickTaylorCharacterUltra({
     const jumpKickActive = motion.specialMove === "jumpKick" && motion.jumpHeight > 0.04;
     const headKickActive = motion.specialMove === "headKick" && motion.attackTime > 0;
     const escorraoActive = motion.specialMove === "escorrao";
-    const sliding = motion.specialMove === "slide" ? THREE.MathUtils.clamp((motion.slideTime ?? 0) / 0.58, 0, 1) : 0;
+    const slideRem = motion.specialMove === "slide" ? THREE.MathUtils.clamp((motion.slideTime ?? 0) / 0.58, 0, 1) : 0;
+    const slideProg = motion.specialMove === "slide" ? 1 - slideRem : 0;
+    const sliding =
+      motion.specialMove === "slide" && (motion.slideTime ?? 0) > 0
+        ? smoothstep(0, 0.14, slideProg) * (1 - smoothstep(0.80, 1.0, slideProg))
+        : 0;
     const superPunchActive = motion.specialMove === "superPunch" && motion.attackTime > 0;
     const objectActionActive = motion.specialMove === "pickup" || motion.specialMove === "throw";
 
@@ -1031,7 +1081,7 @@ export default function RickTaylorCharacterUltra({
               ? 0.68
               : activeWeapon === "machete"
                 ? 0.56
-                : 0.36;
+                : 0.40;
     const p =
       motion.attackTime > 0
         ? activeWeapon === "pipe" && !headKickActive && !jumpKickActive
@@ -1563,15 +1613,16 @@ export default function RickTaylorCharacterUltra({
       } else if (q < 0.54) {
         const s = (q - 0.24) / 0.30;
         const snap = 1 - Math.pow(1 - s, 3);
+        spSpineX = THREE.MathUtils.lerp(0.06, 0.01, snap);
         spSpineY = THREE.MathUtils.lerp(-0.16, 0.19, snap);
-        spSpine1X = THREE.MathUtils.lerp(0.06, 0.08, snap);
+        spSpine1X = THREE.MathUtils.lerp(0.06, 0.01, snap);
         spSpine1Y = THREE.MathUtils.lerp(-0.22, 0.26, snap);
-        spSpine2X = THREE.MathUtils.lerp(0.08, 0.10, snap);
+        spSpine2X = THREE.MathUtils.lerp(0.08, 0.02, snap);
         spSpine2Y = THREE.MathUtils.lerp(-0.25, 0.29, snap);
-        spHeadX = THREE.MathUtils.lerp(-0.10, -0.14, snap);
+        spHeadX = THREE.MathUtils.lerp(-0.10, -0.04, snap);
         spHeadY = THREE.MathUtils.lerp(0.36, -0.46, snap);
-        spShY = THREE.MathUtils.lerp(-0.24, 0.36, snap);
-        spShZ = THREE.MathUtils.lerp(-0.04, 0.22, snap);
+        spShY = THREE.MathUtils.lerp(-0.24, 0.38, snap);
+        spShZ = THREE.MathUtils.lerp(-0.04, -0.06, snap);
         if (snap < 0.45) {
           const k = snap / 0.45;
           punchArmOut.copy(windArmQ).slerp(midArmQ, k);
@@ -1586,15 +1637,16 @@ export default function RickTaylorCharacterUltra({
         guardArmOut.copy(guardArmQ).slerp(counterArmQ, cw);
         guardForeOut.copy(guardForeQ).slerp(counterForeQ, cw);
       } else if (q < 0.68) {
+        spSpineX = 0.01;
         spSpineY = 0.19;
-        spSpine1X = 0.08;
+        spSpine1X = 0.01;
         spSpine1Y = 0.26;
-        spSpine2X = 0.10;
+        spSpine2X = 0.02;
         spSpine2Y = 0.29;
-        spHeadX = -0.14;
+        spHeadX = -0.04;
         spHeadY = -0.46;
-        spShY = 0.36;
-        spShZ = 0.22;
+        spShY = 0.38;
+        spShZ = -0.06;
         punchArmOut.copy(extArmQ);
         punchForeOut.copy(extForeQ);
         punchHandOut.copy(punchHandTarget);
@@ -1602,15 +1654,16 @@ export default function RickTaylorCharacterUltra({
         guardForeOut.copy(counterForeQ);
       } else {
         const r = smoothstep(0.68, 1.0, q);
+        spSpineX = THREE.MathUtils.lerp(0.01, 0.04, r);
         spSpineY = THREE.MathUtils.lerp(0.19, -0.12, r);
-        spSpine1X = THREE.MathUtils.lerp(0.08, 0.06, r);
+        spSpine1X = THREE.MathUtils.lerp(0.01, 0.04, r);
         spSpine1Y = THREE.MathUtils.lerp(0.26, -0.16, r);
-        spSpine2X = THREE.MathUtils.lerp(0.10, 0.08, r);
+        spSpine2X = THREE.MathUtils.lerp(0.02, 0.06, r);
         spSpine2Y = THREE.MathUtils.lerp(0.29, -0.20, r);
-        spHeadX = THREE.MathUtils.lerp(-0.14, -0.10, r);
+        spHeadX = THREE.MathUtils.lerp(-0.04, -0.08, r);
         spHeadY = THREE.MathUtils.lerp(-0.46, 0.28, r);
-        spShY = THREE.MathUtils.lerp(0.36, -0.18, r);
-        spShZ = THREE.MathUtils.lerp(0.22, -0.02, r);
+        spShY = THREE.MathUtils.lerp(0.38, -0.18, r);
+        spShZ = THREE.MathUtils.lerp(-0.06, -0.02, r);
         if (r < 0.45) {
           const k = r / 0.45;
           punchArmOut.copy(extArmQ).slerp(midArmQ, k);
@@ -1652,20 +1705,20 @@ export default function RickTaylorCharacterUltra({
     // Unarmed Punch: 3-phase straight punch matching RickTaylorCharacter.tsx (windup -> snap extension -> recovery)
     // Only overrides upper body so Walk legs stay striding at full speed when punching on the move.
     if (unarmedPunching) {
-      let pSpineX = 0.04;
+      let pSpineX = 0.01;
       let pSpineY = 0;
-      let pSpine1X = 0.04;
+      let pSpine1X = 0.01;
       let pSpine1Y = 0;
-      let pSpine2X = 0.06;
+      let pSpine2X = 0.02;
       let pSpine2Y = 0;
-      let pHeadX = -0.06;
+      let pHeadX = -0.03;
       let pHeadY = 0;
       let pShY = 0;
       let pShZ = 0;
       let punchWeight = 1;
 
-      if (p < 0.22) {
-        const w = smoothstep(0, 0.22, p);
+      if (p < 0.16) {
+        const w = smoothstep(0, 0.16, p);
         pSpineY = THREE.MathUtils.lerp(0, -0.14, w);
         pSpine1Y = THREE.MathUtils.lerp(0, -0.19, w);
         pSpine2Y = THREE.MathUtils.lerp(0, -0.22, w);
@@ -1677,24 +1730,24 @@ export default function RickTaylorCharacterUltra({
         _punchRHandQuat.copy(Q_REST_HAND);
         _punchLArmQuat.copy(walking ? _walkLArmQ : Q_IDLE_L_ARM).slerp(Q_GUARD_L_ARM, w);
         _punchLForeQuat.copy(walking ? _walkLForeQ : Q_IDLE_L_FORE).slerp(Q_GUARD_L_FORE, w);
-      } else if (p < 0.50) {
-        const s = (p - 0.22) / 0.28;
+      } else if (p < 0.38) {
+        const s = (p - 0.16) / 0.22;
         const snap = 1 - Math.pow(1 - s, 3);
-        pSpineY = THREE.MathUtils.lerp(-0.14, 0.17, snap);
-        pSpine1X = THREE.MathUtils.lerp(0.04, 0.06, snap);
-        pSpine1Y = THREE.MathUtils.lerp(-0.19, 0.24, snap);
-        pSpine2X = THREE.MathUtils.lerp(0.06, 0.08, snap);
-        pSpine2Y = THREE.MathUtils.lerp(-0.22, 0.27, snap);
-        pHeadX = THREE.MathUtils.lerp(-0.06, -0.12, snap);
-        pHeadY = THREE.MathUtils.lerp(0.34, -0.45, snap);
-        pShY = THREE.MathUtils.lerp(-0.22, 0.34, snap);
-        pShZ = THREE.MathUtils.lerp(-0.04, 0.22, snap);
-        if (snap < 0.45) {
-          const k = snap / 0.45;
+        pSpineY = THREE.MathUtils.lerp(-0.14, 0.16, snap);
+        pSpine1X = THREE.MathUtils.lerp(0.01, 0.01, snap);
+        pSpine1Y = THREE.MathUtils.lerp(-0.19, 0.22, snap);
+        pSpine2X = THREE.MathUtils.lerp(0.02, 0.02, snap);
+        pSpine2Y = THREE.MathUtils.lerp(-0.22, 0.25, snap);
+        pHeadX = THREE.MathUtils.lerp(-0.03, -0.04, snap);
+        pHeadY = THREE.MathUtils.lerp(0.34, -0.42, snap);
+        pShY = THREE.MathUtils.lerp(-0.22, 0.38, snap);
+        pShZ = THREE.MathUtils.lerp(-0.04, -0.06, snap);
+        if (snap < 0.42) {
+          const k = snap / 0.42;
           _punchRArmQuat.copy(Q_PUNCH_WIND_R_ARM).slerp(Q_PUNCH_MID_R_ARM, k);
           _punchRForeQuat.copy(Q_PUNCH_WIND_R_FORE).slerp(Q_PUNCH_MID_R_FORE, k);
         } else {
-          const k = (snap - 0.45) / 0.55;
+          const k = (snap - 0.42) / 0.58;
           _punchRArmQuat.copy(Q_PUNCH_MID_R_ARM).slerp(Q_PUNCH_EXT_R_ARM, k);
           _punchRForeQuat.copy(Q_PUNCH_MID_R_FORE).slerp(Q_PUNCH_EXT_R_FORE, k);
         }
@@ -1702,34 +1755,34 @@ export default function RickTaylorCharacterUltra({
         const cw = smoothstep(0.2, 0.9, snap);
         _punchLArmQuat.copy(Q_GUARD_L_ARM).slerp(Q_COUNTER_L_ARM, cw);
         _punchLForeQuat.copy(Q_GUARD_L_FORE).slerp(Q_COUNTER_L_FORE, cw);
-      } else if (p < 0.56) {
-        pSpineY = 0.17;
-        pSpine1X = 0.06;
-        pSpine1Y = 0.24;
-        pSpine2X = 0.08;
-        pSpine2Y = 0.27;
-        pHeadX = -0.12;
-        pHeadY = -0.45;
-        pShY = 0.34;
-        pShZ = 0.22;
+      } else if (p < 0.62) {
+        pSpineY = 0.16;
+        pSpine1X = 0.01;
+        pSpine1Y = 0.22;
+        pSpine2X = 0.02;
+        pSpine2Y = 0.25;
+        pHeadX = -0.04;
+        pHeadY = -0.42;
+        pShY = 0.38;
+        pShZ = -0.06;
         _punchRArmQuat.copy(Q_PUNCH_EXT_R_ARM);
         _punchRForeQuat.copy(Q_PUNCH_EXT_R_FORE);
         _punchRHandQuat.copy(Q_PUNCH_EXT_R_HAND);
         _punchLArmQuat.copy(Q_COUNTER_L_ARM);
         _punchLForeQuat.copy(Q_COUNTER_L_FORE);
       } else {
-        const r = (p - 0.56) / 0.44;
+        const r = (p - 0.62) / 0.38;
         const rEase = smoothstep(0, 1, r);
-        pSpineX = THREE.MathUtils.lerp(0.04, 0.02, rEase);
-        pSpineY = THREE.MathUtils.lerp(0.17, 0, rEase);
-        pSpine1X = THREE.MathUtils.lerp(0.06, 0.03, rEase);
-        pSpine1Y = THREE.MathUtils.lerp(0.24, 0, rEase);
-        pSpine2X = THREE.MathUtils.lerp(0.08, 0.04, rEase);
-        pSpine2Y = THREE.MathUtils.lerp(0.27, walking ? 0 : -0.08, rEase);
-        pHeadX = THREE.MathUtils.lerp(-0.12, -0.04, rEase);
-        pHeadY = THREE.MathUtils.lerp(-0.45, walking ? 0 : 0.08, rEase);
-        pShY = THREE.MathUtils.lerp(0.34, 0, rEase);
-        pShZ = THREE.MathUtils.lerp(0.22, 0, rEase);
+        pSpineX = THREE.MathUtils.lerp(0.01, 0.02, rEase);
+        pSpineY = THREE.MathUtils.lerp(0.16, 0, rEase);
+        pSpine1X = THREE.MathUtils.lerp(0.01, 0.03, rEase);
+        pSpine1Y = THREE.MathUtils.lerp(0.22, 0, rEase);
+        pSpine2X = THREE.MathUtils.lerp(0.02, 0.04, rEase);
+        pSpine2Y = THREE.MathUtils.lerp(0.25, walking ? 0 : -0.08, rEase);
+        pHeadX = THREE.MathUtils.lerp(-0.04, -0.04, rEase);
+        pHeadY = THREE.MathUtils.lerp(-0.42, walking ? 0 : 0.08, rEase);
+        pShY = THREE.MathUtils.lerp(0.38, 0, rEase);
+        pShZ = THREE.MathUtils.lerp(-0.06, 0, rEase);
         if (rEase < 0.42) {
           const k = rEase / 0.42;
           _punchRArmQuat.copy(Q_PUNCH_EXT_R_ARM).slerp(Q_PUNCH_MID_R_ARM, k);
@@ -2106,11 +2159,12 @@ export default function RickTaylorCharacterUltra({
       setBoneQuat("LeftFoot", Q_ESC_L_FOOT, 1);
       setBoneQuat("RightUpLeg", Q_ESC_R_UPLEG, 1);
       setBoneQuat("RightLeg", Q_ESC_R_LEG, 1);
-    } else if (sliding > 0) {
-      setBone("Spine", 0.10, 0, 0, 1);
-      setBone("Spine1", 0.12, 0, 0, 1);
-      setBone("Spine2", 0.14, 0, 0, 1);
-      setBone("Head", -0.25, 0, 0, 1);
+    } else if (sliding > 0.02) {
+      setBone("Spine", 0.02 * sliding, 0, 0, 1);
+      setBone("Spine1", 0.03 * sliding, 0, 0, 1);
+      setBone("Spine2", 0.05 * sliding, 0, 0, 1);
+      setBone("Neck", 0.52 * sliding, 0, 0, 1);
+      setBone("Head", 0.96 * sliding, 0, 0, 1);
       lockArmTwists(1);
       setBoneQuat("LeftArm", Q_SLIDE_L_ARM, 1);
       setBoneQuat("LeftForeArm", Q_SLIDE_L_FORE, 1);
@@ -2118,8 +2172,10 @@ export default function RickTaylorCharacterUltra({
       setBoneQuat("RightForeArm", Q_SLIDE_R_FORE, 1);
       setBoneQuat("LeftUpLeg", Q_SLIDE_L_UPLEG, 1);
       setBoneQuat("LeftLeg", Q_SLIDE_L_LEG, 1);
+      setBoneQuat("LeftFoot", Q_SLIDE_L_FOOT, 1);
       setBoneQuat("RightUpLeg", Q_SLIDE_R_UPLEG, 1);
       setBoneQuat("RightLeg", Q_SLIDE_R_LEG, 1);
+      setBoneQuat("RightFoot", Q_SLIDE_R_FOOT, 1);
     } else if (impactActive) {
       setBone("Spine", 0.14 * impactAmt, 0, 0, impactAmt);
       setBone("Spine1", 0.18 * impactAmt, 0, 0, impactAmt);
@@ -2207,20 +2263,22 @@ export default function RickTaylorCharacterUltra({
     const quatOverlays = boneQuatOverlayRef.current;
     const dampRate =
       superPunchActive
-        ? 54
+        ? 75
         : unarmedPunching
-          ? 48
+          ? 85
           : motion.grabTime > 0 ||
               ((activeWeapon === "shotgun" || activeWeapon === "sickle" || activeWeapon === "pipe" || activeWeapon === "machete") &&
                 motion.attackTime > 0)
             ? 38
             : jumpKickActive
               ? 38
-              : headKickActive || impactActive
-                ? 30
-                : superJumpAir
-                  ? 7.5
-                  : 18;
+              : sliding > 0.02
+                ? 36
+                : headKickActive || impactActive
+                  ? 30
+                  : superJumpAir
+                    ? 7.5
+                    : 18;
     const quatStep = 1 - Math.exp(-dampRate * dt);
 
     for (const boneName of poseBones) {
@@ -2274,8 +2332,8 @@ export default function RickTaylorCharacterUltra({
 
     // Ground & tilt sync matching RickTaylorCharacter3DHDPlayer hitboxes and grounded foot placement
     root.current.position.y =
-      motion.jumpHeight -
-      sliding * 0.42 -
+      motion.jumpHeight +
+      sliding * 0.08 -
       (escorraoActive ? 0.14 : 0) -
       (superPunchActive ? 0.05 : 0) -
       impactAmt * 0.26 -
@@ -2284,14 +2342,14 @@ export default function RickTaylorCharacterUltra({
       crouchAmt * 0.28;
     root.current.rotation.x = THREE.MathUtils.damp(
       root.current.rotation.x,
-      sliding * 0.18 +
+      sliding * 1.48 +
         (escorraoActive ? 0.16 : 0) +
         (superPunchActive ? 0.14 : 0) +
         (headKickActive ? -0.10 : 0) +
         (jumpKickActive ? -0.14 : 0) +
         (superJumpAir && !superJumpTucked ? -0.12 : 0) +
         (superJumpAir && superJumpTucked ? 0.16 : 0),
-      superJumpAir ? 7.5 : 18,
+      superJumpAir ? 7.5 : sliding > 0.02 ? 36 : 18,
       dt
     );
   });

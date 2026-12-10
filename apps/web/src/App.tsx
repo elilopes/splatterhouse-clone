@@ -1,11 +1,32 @@
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import type { GraphicsQuality } from "./game/GameView";
 import { loadLocalProgress, saveLocalProgress } from "./game/save";
 import type { GameProgress } from "./game/types";
 import { auth, cloudSave, firebaseReady, signInGoogle, signInGuest } from "./firebase/client";
-import GlbViewerModal from "./game/GlbViewerModal";
 
-const GameView = lazy(() => import("./game/GameView"));
+function lazyWithRetry<T extends ComponentType<any>>(
+  importer: () => Promise<{ default: T }>,
+  retries = 3,
+  delayMs = 350
+) {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await importer();
+      } catch (error) {
+        lastError = error;
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError;
+  });
+}
+
+const GlbViewerModal = lazyWithRetry(() => import("./game/GlbViewerModal"));
+const GameView = lazyWithRetry(() => import("./game/GameView"));
 
 type Screen = "title" | "playing";
 
@@ -67,12 +88,54 @@ class GameErrorBoundary extends Component<
   }
 }
 
+class ModalErrorBoundary extends Component<
+  { children: ReactNode; onClose: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="glb-viewer-backdrop">
+          <div className="glb-viewer-modal" style={{ maxWidth: "460px", height: "auto", padding: "1.5rem", textAlign: "center" }}>
+            <h2 className="glb-viewer-title" style={{ marginBottom: "0.75rem" }}>Erro ao abrir o Visualizador 3D</h2>
+            <p style={{ color: "#f7a19b", marginBottom: "1.25rem", fontSize: "0.95rem" }}>
+              Não foi possível carregar o módulo do visualizador. Recarregue a página ou tente novamente.
+            </p>
+            <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center" }}>
+              <button
+                onClick={() => window.location.reload()}
+                style={{ padding: "0.65rem 1.2rem", background: "#873b36", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: "bold" }}
+              >
+                Recarregar
+              </button>
+              <button
+                onClick={() => {
+                  this.setState({ hasError: false });
+                  this.props.onClose();
+                }}
+                style={{ padding: "0.65rem 1.2rem", background: "#2a1d1f", color: "#f7efe8", border: "1px solid #6b3b3d", borderRadius: "6px", cursor: "pointer" }}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [progress, setProgress] = useState<GameProgress>(() => loadLocalProgress());
   const [paused, setPaused] = useState(false);
   const [screen, setScreen] = useState<Screen>("title");
-  const [selectedStartStage, setSelectedStartStage] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8>(1);
-  const [currentPhase, setCurrentPhase] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8>(1);
+  const [selectedStartStage, setSelectedStartStage] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(1);
+  const [currentPhase, setCurrentPhase] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(1);
   const [phase3Cleared, setPhase3Cleared] = useState(false);
   const [rickDead,setRickDead] = useState(false);
   const [gameRunId, setGameRunId] = useState(0);
@@ -99,7 +162,7 @@ export default function App() {
     try { const result=await signInGuest(); await cloudSave(result.user.uid,progress); setMessage("Visitante autenticado e progresso sincronizado."); }
     catch(error){setMessage(error instanceof Error?error.message:"Falha na autenticação visitante.");}
   }
-  function startGame(stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = selectedStartStage){
+  function startGame(stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 = selectedStartStage){
     setSelectedStartStage(stage);
     setCurrentPhase(stage);
     setPaused(false);
@@ -107,6 +170,9 @@ export default function App() {
     setRickDead(false);
     setGameRunId(id=>id+1);
     setScreen("playing");
+    if (typeof window !== "undefined") {
+      window.scrollTo(0, 0);
+    }
   }
 
   return (
@@ -140,7 +206,13 @@ export default function App() {
                 View GLB 3D
               </button>
             </div>
-            <GlbViewerModal isOpen={isGlbViewerOpen} onClose={() => setIsGlbViewerOpen(false)} />
+            {isGlbViewerOpen && (
+              <ModalErrorBoundary onClose={() => setIsGlbViewerOpen(false)}>
+                <Suspense fallback={null}>
+                  <GlbViewerModal isOpen={isGlbViewerOpen} onClose={() => setIsGlbViewerOpen(false)} />
+                </Suspense>
+              </ModalErrorBoundary>
+            )}
             <section className="direct-stage-menu" aria-label="Iniciar uma fase diretamente">
               <div className="direct-stage-heading">
                 <span className="eyebrow">SELEÇÃO DE FASE PARA TESTES</span>
@@ -155,6 +227,7 @@ export default function App() {
                 <button className={selectedStartStage===6?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(6)}><span className="direct-stage-number">06</span><strong>Cemitério</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
                 <button className={selectedStartStage===7?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(7)}><span className="direct-stage-number">07</span><strong>Guardião da caverna</strong><small>Arena de chefe · 2,5D</small><em>ENFRENTAR CHEFE</em></button>
                 <button className={selectedStartStage===8?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(8)}><span className="direct-stage-number">08</span><strong>Laboratório abandonado</strong><small>Dr. Henry West · Horror científico</small><em>INVADIR LABORATÓRIO</em></button>
+                <button className={selectedStartStage===9?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(9)}><span className="direct-stage-number">09</span><strong>Trilha da floresta</strong><small>Combate · TPS</small><em>EXPLORAR FLORESTA</em></button>
               </div>
             </section>
             <div className="title-account">
@@ -194,15 +267,15 @@ export default function App() {
                     onRickDeath={()=>setRickDead(true)}
                     onStageChange={stage=>{
                       setCurrentPhase(stage);
-                      const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":stage===6?"cemiterio":stage===7?"arena-chefe-caverna":"laboratorio-abandonado";
+                      const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":stage===6?"cemiterio":stage===7?"arena-chefe-caverna":stage===8?"laboratorio-abandonado":"floresta-trilha";
                       setProgress(p=>({...p,currentStage:stage,unlockedStages:[...new Set([...p.unlockedStages,stage])],checkpoint}));
                     }}
                   />
                 </Suspense>
               </GameErrorBoundary>
               <div className="hud">
-                <div><small>FASE</small><strong>0{currentPhase}/08</strong></div>
-                <div><small>LOCAL</small><strong>{currentPhase===1?"TERRENO":currentPhase===2?"MANSÃO":currentPhase===3?"CORREDOR":currentPhase===4?"PORÃO":currentPhase===5?"MASMORRA":currentPhase===6?"CEMITÉRIO":currentPhase===7?"CAVERNA":"LABORATÓRIO"}</strong></div>
+                <div><small>FASE</small><strong>0{currentPhase}/09</strong></div>
+                <div><small>LOCAL</small><strong>{currentPhase===1?"TERRENO":currentPhase===2?"MANSÃO":currentPhase===3?"CORREDOR":currentPhase===4?"PORÃO":currentPhase===5?"MASMORRA":currentPhase===6?"CEMITÉRIO":currentPhase===7?"CAVERNA":currentPhase===8?"LABORATÓRIO":"FLORESTA"}</strong></div>
                 <div><small>PONTUAÇÃO</small><strong>{progress.totalScore.toLocaleString("pt-BR")}</strong></div>
               </div>
               {paused&&!phase3Cleared&&<div className="pause-overlay"><h2>JOGO PAUSADO</h2><button onClick={()=>setPaused(false)}>CONTINUAR</button><button className="secondary" onClick={()=>setScreen("title")}>MENU INICIAL</button></div>}
@@ -226,8 +299,8 @@ export default function App() {
               </div>}
             </div>
             <aside className="side-panel">
-              <span className="eyebrow">{currentPhase===1?"FASE 01 · EXTERIOR":currentPhase===2?"FASE 02 · INTERIOR":currentPhase===3?"FASE 03 · CORREDOR TPS":currentPhase===4?"FASE 04 · PORÃO":currentPhase===5?"FASE 05 · MASMORRA":currentPhase===6?"FASE 06 · CEMITÉRIO":currentPhase===7?"FASE 07 · CHEFE DA CAVERNA":"FASE 08 · LABORATÓRIO"}</span>
-              <h2>{currentPhase===1?"O terreno da mansão":currentPhase===2?"Dentro da mansão":currentPhase===3?"Corredor dos quartos":currentPhase===4?"Porão da mansão":currentPhase===5?"Masmorra subterrânea":currentPhase===6?"Cemitério":currentPhase===7?"Guardião da caverna":"Laboratório abandonado"}</h2>
+              <span className="eyebrow">{currentPhase===1?"FASE 01 · EXTERIOR":currentPhase===2?"FASE 02 · INTERIOR":currentPhase===3?"FASE 03 · CORREDOR TPS":currentPhase===4?"FASE 04 · PORÃO":currentPhase===5?"FASE 05 · MASMORRA":currentPhase===6?"FASE 06 · CEMITÉRIO":currentPhase===7?"FASE 07 · CHEFE DA CAVERNA":currentPhase===8?"FASE 08 · LABORATÓRIO":"FASE 09 · TRILHA TPS"}</span>
+              <h2>{currentPhase===1?"O terreno da mansão":currentPhase===2?"Dentro da mansão":currentPhase===3?"Corredor dos quartos":currentPhase===4?"Porão da mansão":currentPhase===5?"Masmorra subterrânea":currentPhase===6?"Cemitério":currentPhase===7?"Guardião da caverna":currentPhase===8?"Laboratório abandonado":"Trilha da floresta"}</h2>
               {currentPhase===2 && <p>Explore o salão da mansão em perspectiva 2,5D e suba a escadaria até a porta superior para entrar no corredor dos quartos.</p>}
               {currentPhase===4 && <p>Explore corredores estreitos, celas e salas de experimentos. Procure a rota até a câmara de contenção e enfrente a criatura deformada.</p>}
               {currentPhase===5 && <p>Beat ’em up 2,5D: movimente Rick nas quatro direções enquanto o cenário avança da esquerda para a direita.</p>}
@@ -235,6 +308,7 @@ export default function App() {
               {currentPhase===7 && <p>Entre na arena subterrânea e enfrente o Guardião da Caverna: um colosso de armadura vermelha e elmo de caveira, maior que Rick. Ataque repetidamente para esgotar sua barra de energia.</p>}
               {currentPhase===8 && <p>Invada o laboratório abandonado do parapsicólogo Dr. Henry West. Atravesse salas de necropsia, tanques de contenção e bancadas de experimentos macabros. Enfrente as criaturas resultantes das pesquisas e o protótipo final do doutor.</p>}
               {currentPhase===3 && <p>Avance em terceira pessoa sobre o ombro pelos quartos assombrados da mansão, usando mesas e baús como cobertura contra as emboscadas das portas.</p>}
+              {currentPhase===9 && <p>Percorra uma trilha de terra sinuosa cercada por árvores à esquerda e à direita, saltando sobre troncos caídos no caminho enquanto enfrenta monstros em terceira pessoa.</p>}
               {currentPhase===1 ? (
                 <div className="stage-list"><span className="active">01 · Muro gosmento</span><span>02 · Bosque de árvores</span><span>03 · Frente da mansão</span></div>
               ) : currentPhase===2 ? (
@@ -249,13 +323,15 @@ export default function App() {
                 <div className="stage-list"><span className="active">01 · Túmulos antigos</span><span>02 · Mausoléu</span><span>03 · Sepultura coletiva</span></div>
               ) : currentPhase===8 ? (
                 <div className="stage-list"><span className="active">01 · Sala de necropsia</span><span>02 · Tanques de contenção</span><span>03 · Experimento de West</span></div>
+              ) : currentPhase===9 ? (
+                <div className="stage-list"><span className="active">01 · Entrada da trilha</span><span>02 · Curvas em S e troncos</span><span>03 · Portal da clareira</span></div>
               ) : (
                 <div className="stage-list"><span className="active">01 · Arena subterrânea</span><span>02 · Guardião desperto</span><span>03 · Derrote o chefe</span></div>
               )}
               <div className="stat"><span>Checkpoint</span><b>{progress.checkpoint}</b></div>
               <div className="stat"><span>Eliminações</span><b>{progress.totalKills}</b></div>
-              {currentPhase===3 ? (
-                <p className="hint">Mover: WASD/setas · Mirar: mouse/setas ou arraste na tela · Atirar: clique esquerdo / J · Zoom sobre o ombro: botão direito / Shift · Recarregar: R · Pulo: Espaço.</p>
+              {currentPhase===3||currentPhase===9 ? (
+                <p className="hint">Mover/orbitar: WASD/setas · Travar mira (Z-Targeting): Z ou Tab · Trocar alvo: Q · Atirar: clique esquerdo / J · Corpo a corpo / Chute direcionado: K ou F · Trocar arma (Escopeta/Foice): V · Zoom sobre o ombro: botão direito / Shift · Recarregar: R · Pulo (pular árvores caídas) / Salto lateral: Espaço.</p>
               ) : (
                 <>
                   <p className="hint">Mover: WASD/setas ou joystick virtual · Soco/ataque: J · Agarrão: K · Pulo: Espaço · Pegar/arremessar objetos e partes de monstros: E ou G no teclado; no mobile, use PEGAR/ARREM. (ou ataque para arremessar). Recolher itens/armas no chão (Fase 01): pressione Seta para baixo ou S (ou E / G / PEGAR). Use os botões na tela com mouse ou toque.</p>
@@ -266,7 +342,7 @@ export default function App() {
           </section>
         </>
       )}
-      {screen==="playing"&&<footer>BUILD 0.2.0 · 8 FASES: EXPLORAÇÃO 3D, BEAT ’EM UP 2,5D E TPS</footer>}
+      {screen==="playing"&&<footer>BUILD 0.2.0 · 9 FASES: EXPLORAÇÃO 3D, BEAT ’EM UP 2,5D E TPS</footer>}
     </main>
     </AppErrorBoundary>
   );

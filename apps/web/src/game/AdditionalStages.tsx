@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
 
-function Stone({position,scale,color="#29252a",rotation}:{position:[number,number,number];scale:[number,number,number];color?:string;rotation?:[number,number,number]}) {
-  return <mesh position={position} scale={scale} rotation={rotation} castShadow receiveShadow><boxGeometry args={[1,1,1]}/><meshStandardMaterial color={color} roughness={0.94}/></mesh>;
+function Stone({position,scale,color="#29252a",rotation,castShadow=true}:{position:[number,number,number];scale:[number,number,number];color?:string;rotation?:[number,number,number];castShadow?:boolean}) {
+  return <mesh position={position} scale={scale} rotation={rotation} castShadow={castShadow} receiveShadow><boxGeometry args={[1,1,1]}/><meshStandardMaterial color={color} roughness={0.94}/></mesh>;
 }
 function RotatingTrap({position}:{position:[number,number,number]}) {
   const rotor=useRef<THREE.Group>(null);
@@ -328,28 +328,101 @@ export function HauntedCemetery({destroyedGraves,fallenMonsters}:{destroyedGrave
 }
 
 
+const CAVE_WALL_ROCK_TRANSFORMS = Array.from({ length: 84 }, (_, i) => {
+  const x = -22.8 + (i % 21) * 2.28;
+  const y = 0.65 + Math.floor(i / 21) * 2.75 + ((i * 7) % 5) * 0.24;
+  const z = -13.05 - ((i * 11) % 4) * 0.13;
+  const size = 0.45 + ((i * 13) % 7) * 0.13;
+  return {
+    pos: [x, y, z] as const,
+    rot: [((i * 3) % 7) * 0.08, ((i * 5) % 9) * 0.1, ((i * 7) % 11) * 0.07] as const,
+    scale: [size * 1.45, size, size * 0.62] as const,
+    color: i % 3 === 0 ? "#51434a" : i % 3 === 1 ? "#392f37" : "#62515a",
+  };
+});
+
+const CAVE_FLOOR_ROCK_TRANSFORMS = Array.from({ length: 23 }, (_, i) => ({
+  pos: [-22.0 + i * 2.0, 0.25 + (i % 3) * 0.12, 9.2 + (i % 2) * 0.55] as const,
+  scale: [0.75 + (i % 3) * 0.25, 0.65 + (i % 4) * 0.22, 0.7] as const,
+}));
+
+const CAVE_ROCK_GEO = new THREE.DodecahedronGeometry(1, 0);
+const CAVE_WALL_ROCK_MAT = new THREE.MeshStandardMaterial({ roughness: 0.98 });
+const CAVE_FLOOR_ROCK_MAT = new THREE.MeshStandardMaterial({ color: "#302630", roughness: 1 });
+const CAVE_TORCH_HANDLE_GEO = new THREE.CylinderGeometry(0.08, 0.12, 0.8, 8);
+const CAVE_TORCH_HANDLE_MAT = new THREE.MeshStandardMaterial({ color: "#34231d" });
+const CAVE_TORCH_FLAME_GEO = new THREE.IcosahedronGeometry(0.2, 1);
+const CAVE_TORCH_FLAME_MAT_A = new THREE.MeshBasicMaterial({ color: "#ff6a25" });
+const CAVE_TORCH_FLAME_MAT_B = new THREE.MeshBasicMaterial({ color: "#ff9b4a" });
+const CAVE_TORCH_HALO_GEO = new THREE.SphereGeometry(0.42, 10, 8);
+const CAVE_TORCH_HALO_MAT = new THREE.MeshBasicMaterial({ color: "#ff5d22", transparent: true, opacity: 0.22, depthWrite: false });
+const CAVE_CRYSTAL_MAT = new THREE.MeshStandardMaterial({ color: "#632b3b", emissive: "#8a1d39", emissiveIntensity: 0.95, roughness: 0.28, metalness: 0.25 });
+const CAVE_CRYSTAL_GEOS = [0, 1, 2].map((variant) => new THREE.OctahedronGeometry(0.68 + variant * 0.18, 0));
+
+function CaveRocksInstanced() {
+  const wallRef = useRef<THREE.InstancedMesh>(null);
+  const floorRef = useRef<THREE.InstancedMesh>(null);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    if (wallRef.current) {
+      CAVE_WALL_ROCK_TRANSFORMS.forEach((item, i) => {
+        dummy.position.set(item.pos[0], item.pos[1], item.pos[2]);
+        dummy.rotation.set(item.rot[0], item.rot[1], item.rot[2]);
+        dummy.scale.set(item.scale[0], item.scale[1], item.scale[2]);
+        dummy.updateMatrix();
+        wallRef.current!.setMatrixAt(i, dummy.matrix);
+        wallRef.current!.setColorAt(i, color.set(item.color));
+      });
+      wallRef.current.instanceMatrix.needsUpdate = true;
+      if (wallRef.current.instanceColor) wallRef.current.instanceColor.needsUpdate = true;
+    }
+    if (floorRef.current) {
+      CAVE_FLOOR_ROCK_TRANSFORMS.forEach((item, i) => {
+        dummy.position.set(item.pos[0], item.pos[1], item.pos[2]);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(item.scale[0], item.scale[1], item.scale[2]);
+        dummy.updateMatrix();
+        floorRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      floorRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, []);
+
+  return (
+    <>
+      <instancedMesh ref={wallRef} args={[CAVE_ROCK_GEO, CAVE_WALL_ROCK_MAT, CAVE_WALL_ROCK_TRANSFORMS.length]} />
+      <instancedMesh ref={floorRef} args={[CAVE_ROCK_GEO, CAVE_FLOOR_ROCK_MAT, CAVE_FLOOR_ROCK_TRANSFORMS.length]} />
+    </>
+  );
+}
+
 export function CaveBossArena() {
   return <group>
     <color attach="background" args={["#090609"]}/>
     <fog attach="fog" args={["#090609",24,72]}/>
+    <hemisphereLight args={["#5c3c48","#201720",0.65]}/>
     <group rotation={[0.075,0,0]}>
-    <Stone position={[0,-0.42,0]} scale={[48,0.8,28]} color="#292329"/>
-    <Stone position={[0,6.2,-13.6]} scale={[48,12.4,0.8]} color="#211b23"/>
-    <Stone position={[-23.7,5.4,0]} scale={[0.8,10.8,28]} color="#1b171e"/>
-    <Stone position={[23.7,5.4,0]} scale={[0.8,10.8,28]} color="#1b171e"/>
-    {Array.from({length:84},(_,i)=>{
-      const x=-22.8+(i%21)*2.28;
-      const y=0.65+Math.floor(i/21)*2.75+((i*7)%5)*0.24;
-      const z=-13.05-((i*11)%4)*0.13;
-      const size=0.45+((i*13)%7)*0.13;
-      return <mesh key={`wall-rock-${i}`} position={[x,y,z]} rotation={[((i*3)%7)*0.08,((i*5)%9)*0.1,((i*7)%11)*0.07]} scale={[size*1.45,size,size*0.62]} castShadow><dodecahedronGeometry args={[1,1]}/><meshStandardMaterial color={i%3===0?"#51434a":i%3===1?"#392f37":"#62515a"} roughness={0.98}/></mesh>;
-    })}
-    {Array.from({length:23},(_,i)=><mesh key={`rock-${i}`} position={[-22.0+i*2.0,0.25+(i%3)*0.12,9.2+(i%2)*0.55]} scale={[0.75+(i%3)*0.25,0.65+(i%4)*0.22,0.7]}><dodecahedronGeometry args={[1,0]}/><meshStandardMaterial color="#302630" roughness={1}/></mesh>)}
-    {[-20,-15,-10,-5,0,5,10,15,20].map((x,i)=><group key={`torch-${i}`} position={[x,3.6,-12.8]}><mesh position={[0,0.45,0]}><cylinderGeometry args={[0.08,0.12,0.8,8]}/><meshStandardMaterial color="#34231d"/></mesh><mesh position={[0,0.98,0]}><icosahedronGeometry args={[0.2,1]}/><meshBasicMaterial color="#ff6a25"/></mesh><pointLight position={[0,1,0]} color={i%2?"#ff4b26":"#e68b42"} intensity={2.0} distance={10}/></group>)}
-    {[-18,-12,-6,0,6,12,18].map((x,i)=><group key={`crystal-${i}`} position={[x,0.1,8.0]}><mesh position={[0,0.75,0]} rotation={[0,0,(i%2?-.16:.16)]}><octahedronGeometry args={[0.68+(i%3)*0.18,0]}/><meshStandardMaterial color="#632b3b" emissive="#2b0b18" emissiveIntensity={0.45} roughness={0.28} metalness={0.25}/></mesh><pointLight position={[0,0.9,0]} color="#9b263f" intensity={0.6} distance={4}/></group>)}
-    <mesh position={[0,0.025,0]} rotation={[-Math.PI/2,0,0]}><circleGeometry args={[4.4,48]}/><meshStandardMaterial color="#171016" roughness={0.9}/></mesh>
+    <Stone position={[0,-0.42,0]} scale={[48,0.8,28]} color="#352c36" castShadow={false}/>
+    <Stone position={[0,6.2,-13.6]} scale={[48,12.4,0.8]} color="#261e29" castShadow={false}/>
+    <Stone position={[-23.7,5.4,0]} scale={[0.8,10.8,28]} color="#201a24" castShadow={false}/>
+    <Stone position={[23.7,5.4,0]} scale={[0.8,10.8,28]} color="#201a24" castShadow={false}/>
+    <CaveRocksInstanced/>
+    {[-20,-15,-10,-5,0,5,10,15,20].map((x,i)=><group key={`torch-${i}`} position={[x,3.6,-12.8]}>
+      <mesh position={[0,0.45,0]} geometry={CAVE_TORCH_HANDLE_GEO} material={CAVE_TORCH_HANDLE_MAT}/>
+      <mesh position={[0,0.98,0]} geometry={CAVE_TORCH_FLAME_GEO} material={i%2?CAVE_TORCH_FLAME_MAT_A:CAVE_TORCH_FLAME_MAT_B}/>
+      <mesh position={[0,1.0,0]} geometry={CAVE_TORCH_HALO_GEO} material={CAVE_TORCH_HALO_MAT}/>
+    </group>)}
+    <pointLight position={[-11,4.8,-10.5]} color="#ff6a34" intensity={4.2} decay={1.2} distance={28}/>
+    <pointLight position={[11,4.8,-10.5]} color="#e68b42" intensity={4.2} decay={1.2} distance={28}/>
+    {[-18,-12,-6,0,6,12,18].map((x,i)=><group key={`crystal-${i}`} position={[x,0.1,8.0]}>
+      <mesh position={[0,0.75,0]} rotation={[0,0,(i%2?-.16:.16)]} geometry={CAVE_CRYSTAL_GEOS[i%3]} material={CAVE_CRYSTAL_MAT}/>
+    </group>)}
+    <pointLight position={[0,2.4,7.4]} color="#9b263f" intensity={2.6} decay={1.2} distance={28}/>
+    <mesh position={[0,0.025,0]} rotation={[-Math.PI/2,0,0]} receiveShadow><circleGeometry args={[4.4,48]}/><meshStandardMaterial color="#1f151e" roughness={0.9}/></mesh>
     <mesh position={[0,0.04,0]} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[4.2,4.38,48]}/><meshBasicMaterial color="#873143"/></mesh>
-    <pointLight position={[0,9,0]} color="#a12c43" intensity={2.8} distance={34}/>
+    <pointLight position={[0,9,0]} color="#a12c43" intensity={3.5} decay={1.2} distance={38}/>
     </group>
   </group>;
 }

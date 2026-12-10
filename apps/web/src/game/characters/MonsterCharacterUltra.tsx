@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { loadDracoGLTF } from "./DracoGLTFLoader";
+import { loadDracoGLTF, precompileGLTFShaders } from "./DracoGLTFLoader";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import MonsterProceduralCharacter, {
   type ProceduralMonsterKind,
@@ -187,7 +187,7 @@ function discoverTentacleChains(root: THREE.Object3D): TentacleChain[] {
   return chains;
 }
 
-function createSlimeMouthVfx(parentBone: THREE.Object3D, unitScale: number): SlimeVfxRig {
+function createSlimeMouthVfx(parentBone: THREE.Object3D, unitScale: number, isMobile = false): SlimeVfxRig {
   // Parent bone lives in native GLB units (rawHeight ~0.08), so convert world sizes via unitScale
   const u = unitScale;
   const root = new THREE.Group();
@@ -199,16 +199,26 @@ function createSlimeMouthVfx(parentBone: THREE.Object3D, unitScale: number): Sli
   streamGeo.rotateZ(Math.PI / 2);
   const dropGeo = new THREE.SphereGeometry(0.055 * u, 10, 8);
 
-  const coreMat = new THREE.MeshPhysicalMaterial({
-    color: "#7be619",
-    emissive: "#388809",
-    emissiveIntensity: 0.75,
-    roughness: 0.14,
-    metalness: 0.02,
-    clearcoat: 1,
-    transparent: true,
-    opacity: 0.94,
-  });
+  const coreMat = isMobile
+    ? new THREE.MeshStandardMaterial({
+        color: "#7be619",
+        emissive: "#388809",
+        emissiveIntensity: 0.75,
+        roughness: 0.14,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.94,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: "#7be619",
+        emissive: "#388809",
+        emissiveIntensity: 0.75,
+        roughness: 0.14,
+        metalness: 0.02,
+        clearcoat: 1,
+        transparent: true,
+        opacity: 0.94,
+      });
 
   const dropMat = new THREE.MeshStandardMaterial({
     color: "#a8f22c",
@@ -273,7 +283,9 @@ type Props = {
   attackPulse?: number;
   biteTrigger?: number;
   spitTrigger?: number;
+  tailWhipTrigger?: number;
   spinning?: boolean;
+  dashing?: boolean;
   onReady?: () => void;
 };
 
@@ -286,6 +298,7 @@ const _boxSize = new THREE.Vector3();
 const BITE_DURATION = 0.72;
 const TENTACLE_ATTACK_DURATION = 0.96;
 const SPIT_DURATION = 0.88;
+const TAIL_WHIP_DURATION = 0.78;
 
 function toProceduralKind(kind: string): ProceduralMonsterKind {
   if (kind === "brute" || kind === "spitter" || kind === "crawler") return kind;
@@ -307,16 +320,29 @@ export default function MonsterCharacterUltra({
   attackPulse = 0,
   biteTrigger = 0,
   spitTrigger = 0,
+  tailWhipTrigger = 0,
   spinning = false,
+  dashing = false,
   onReady,
 }: Props) {
   const resolvedUrl = modelUrl || DEFAULT_MONSTER_GLB_URL;
   const groupRef = useRef<THREE.Group>(null);
+  const { gl, scene, camera } = useThree();
+  const threeRef = useRef({ gl, scene, camera });
+  threeRef.current = { gl, scene, camera };
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
 
   const biteAnimRef = useRef({ lastTrigger: biteTrigger, elapsed: TENTACLE_ATTACK_DURATION });
   const spitAnimRef = useRef({ lastTrigger: spitTrigger, elapsed: SPIT_DURATION });
+  const tailWhipAnimRef = useRef({ lastTrigger: tailWhipTrigger, elapsed: TAIL_WHIP_DURATION });
+  const bossMotionRef = useRef({
+    initialized: false,
+    prevX: 0,
+    prevZ: 0,
+    walkClock: 0,
+    smoothedSpeed: 0,
+  });
 
   if (biteTrigger !== biteAnimRef.current.lastTrigger) {
     biteAnimRef.current.lastTrigger = biteTrigger;
@@ -325,6 +351,10 @@ export default function MonsterCharacterUltra({
   if (spitTrigger !== spitAnimRef.current.lastTrigger) {
     spitAnimRef.current.lastTrigger = spitTrigger;
     if (spitTrigger > 0) spitAnimRef.current.elapsed = 0;
+  }
+  if (tailWhipTrigger !== tailWhipAnimRef.current.lastTrigger) {
+    tailWhipAnimRef.current.lastTrigger = tailWhipTrigger;
+    if (tailWhipTrigger > 0) tailWhipAnimRef.current.elapsed = 0;
   }
 
   const [loadFailed, setLoadFailed] = useState(false);
@@ -348,7 +378,7 @@ export default function MonsterCharacterUltra({
     let mountedSlimeVfx: SlimeVfxRig | null = null;
 
     loadMonsterUltraGltf(resolvedUrl)
-      .then((gltf) => {
+      .then(async (gltf) => {
         if (cancelled) return;
         try {
           const clonedScene = SkeletonUtils.clone(gltf.scene);
@@ -359,11 +389,18 @@ export default function MonsterCharacterUltra({
           let headObj: THREE.Object3D | null = null;
           const boneNameSet = new Set<string>(MONSTER_BONE_NAMES);
 
+          const isMobile =
+            typeof window !== "undefined" &&
+            ((window.matchMedia?.("(max-width: 850px)").matches ?? window.innerWidth <= 850) ||
+              (window.matchMedia?.("(pointer: coarse)").matches ?? false) ||
+              /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+              (navigator.maxTouchPoints > 0 && window.innerWidth <= 1180));
+
           clonedScene.traverse((child) => {
             if ((child as THREE.Mesh).isMesh) {
               const m = child as THREE.Mesh;
-              m.castShadow = true;
-              m.receiveShadow = true;
+              m.castShadow = !isMobile;
+              m.receiveShadow = !isMobile;
               m.frustumCulled = false;
             }
             if (boneNameSet.has(child.name)) {
@@ -405,18 +442,27 @@ export default function MonsterCharacterUltra({
           clonedScene.updateMatrixWorld(true);
           const tentacleChains = discoverTentacleChains(clonedScene);
 
-          _box.setFromObject(clonedScene);
-          _box.getSize(_boxSize);
-          const rawHeight = _boxSize.y > 0.01 ? _boxSize.y : 2.0;
+          let cachedBounds = gltf.userData.__monsterYBounds as
+            | { minY: number; height: number }
+            | undefined;
+          if (!cachedBounds) {
+            _box.setFromObject(clonedScene);
+            _box.getSize(_boxSize);
+            cachedBounds = {
+              minY: _box.min.y,
+              height: _boxSize.y > 0.01 ? _boxSize.y : 2.0,
+            };
+            gltf.userData.__monsterYBounds = cachedBounds;
+          }
           const targetHeight =
             kind === "brute" ? 2.85 : kind === "crawler" ? 1.65 : 2.35;
-          const scale = targetHeight / rawHeight;
+          const scale = targetHeight / cachedBounds.height;
           const unitScale = 1 / scale;
           clonedScene.scale.setScalar(scale);
-          clonedScene.position.y = -_box.min.y * scale;
+          clonedScene.position.y = -cachedBounds.minY * scale;
 
           const spitAnchor = bones["MouthSpitSocket"] ?? (bones["Jaw"] ? bones["Neck"] : null) ?? null;
-          const slimeVfx = spitAnchor ? createSlimeMouthVfx(spitAnchor, unitScale) : null;
+          const slimeVfx = spitAnchor ? createSlimeMouthVfx(spitAnchor, unitScale, isMobile) : null;
           mountedSlimeVfx = slimeVfx;
 
           const materials: MaterialBackup[] = [];
@@ -489,6 +535,10 @@ export default function MonsterCharacterUltra({
             unitScale,
           };
 
+          const { gl: rGl, scene: rScene, camera: rCamera } = threeRef.current;
+          await precompileGLTFShaders(clonedScene, rGl, rCamera, rScene);
+          if (cancelled) return;
+
           setLoadFailed(false);
           onReadyRef.current?.();
         } catch (parseErr) {
@@ -527,26 +577,64 @@ export default function MonsterCharacterUltra({
     if (!rig) return;
 
     const { bones, boneRest, materials, tentacleChains, headObj, slimeVfx, facesMinusX, facesPlusX, unitScale } = rig;
-    const t = state.clock.elapsedTime * 5.2 + animation;
     const pitchSign = facesMinusX ? 1 : facesPlusX ? -1 : 1;
     const sideYawRig = facesMinusX || facesPlusX;
 
     const hasMouthJaw = Boolean(bones["Jaw"]);
     const hasArticulatedTail = Boolean(bones["Tail1"]);
+    const clampedDt = Math.min(dt, 0.05);
+    const parentObj = groupRef.current?.parent;
+    let isActuallyMoving = moving;
+    let walkT = state.clock.elapsedTime * 5.2 + animation;
+    const t = hasArticulatedTail ? state.clock.elapsedTime * 2.1 : walkT;
+
+    if (hasArticulatedTail && parentObj) {
+      const bm = bossMotionRef.current;
+      const curX = parentObj.position.x;
+      const curZ = parentObj.position.z;
+      if (!bm.initialized) {
+        bm.initialized = true;
+        bm.prevX = curX;
+        bm.prevZ = curZ;
+        bm.walkClock = animation;
+      } else {
+        const stepDist = Math.hypot(curX - bm.prevX, curZ - bm.prevZ);
+        bm.prevX = curX;
+        bm.prevZ = curZ;
+        const instSpeed = clampedDt > 0.0005 ? stepDist / clampedDt : 0;
+        bm.smoothedSpeed = THREE.MathUtils.damp(bm.smoothedSpeed, instSpeed, 14, clampedDt);
+        if (dashing) {
+          // Keeps prevX/prevZ synced without stepping legs during rapid slide lunge
+          bm.smoothedSpeed = 0;
+        } else if (spinning) {
+          bm.walkClock += clampedDt * 4.2;
+        } else {
+          // One full 2-step stride cycle (2*PI rad) per ~3.47m of real world displacement
+          bm.walkClock += stepDist * 1.81;
+        }
+      }
+      walkT = bm.walkClock;
+      isActuallyMoving = !dashing && moving && (spinning || bm.smoothedSpeed > 0.08);
+    }
     const attackDuration = hasMouthJaw ? BITE_DURATION : TENTACLE_ATTACK_DURATION;
 
-    // Advance bite/tentacle-attack & spit animation clocks
+    // Advance bite/tentacle-attack, spit & dash-end tail-whip clocks
     if (biteAnimRef.current.elapsed < attackDuration) {
       biteAnimRef.current.elapsed = Math.min(attackDuration, biteAnimRef.current.elapsed + dt);
     }
     if (spitAnimRef.current.elapsed < SPIT_DURATION) {
       spitAnimRef.current.elapsed = Math.min(SPIT_DURATION, spitAnimRef.current.elapsed + dt);
     }
+    if (tailWhipAnimRef.current.elapsed < TAIL_WHIP_DURATION) {
+      tailWhipAnimRef.current.elapsed = Math.min(TAIL_WHIP_DURATION, tailWhipAnimRef.current.elapsed + dt);
+    }
 
     const biteActive = biteAnimRef.current.elapsed < attackDuration;
     const spitActive = spitAnimRef.current.elapsed < SPIT_DURATION;
+    const tailWhipActive = tailWhipAnimRef.current.elapsed < TAIL_WHIP_DURATION;
     const biteP = biteActive ? biteAnimRef.current.elapsed / attackDuration : 0;
     const spitP = spitActive ? spitAnimRef.current.elapsed / SPIT_DURATION : 0;
+    const tailWhipP = tailWhipActive ? tailWhipAnimRef.current.elapsed / TAIL_WHIP_DURATION : 0;
 
     // Mouth bite & spit kinematics (or tentacle thrust torso lunge for jawless tentacle rigs)
     let jawOpenAngle = 0.08 + Math.sin(t * 0.7) * 0.07; // subtle breathing snarl
@@ -624,6 +712,14 @@ export default function MonsterCharacterUltra({
       }
       mouthSpinePitch += -inhale * 0.16 + blast * 0.14;
       mouthNeckPitch += -inhale * 0.14 + blast * 0.06;
+    }
+
+    if (tailWhipActive && hasArticulatedTail && !fallen && !pinned) {
+      const windup = smoothPulse(tailWhipP, 0.0, 0.18, 0.34);
+      const whipSweep = smoothPulse(tailWhipP, 0.20, 0.44, 0.92);
+      tailWhipYaw += -windup * 0.46 + whipSweep * 0.68;
+      tailWhipPitch += windup * 0.14 + whipSweep * 0.24;
+      mouthSpinePitch += -windup * 0.08 + whipSweep * 0.14;
     }
 
     // Update green slime ("gosma verde") VFX inside & firing out of MouthSpitSocket
@@ -782,27 +878,31 @@ export default function MonsterCharacterUltra({
       return;
     }
 
+    const isSlideDash = dashing && hasArticulatedTail;
+
     if (hips && restHips) {
       const bob = isLeglessFloater
-        ? (0.22 + Math.sin(t * 1.6) * 0.08 + (moving ? Math.sin(t * 2.4) * 0.04 : 0)) * unitScale
-        : (moving ? Math.abs(Math.sin(t * 2)) * 0.045 : Math.sin(t * 0.6) * 0.012) * unitScale;
+        ? (0.22 + Math.sin(t * 1.6) * 0.08 + (isActuallyMoving ? Math.sin(walkT * 2.4) * 0.04 : 0)) * unitScale
+        : isSlideDash
+        ? -0.14 * unitScale
+        : (isActuallyMoving ? Math.abs(Math.sin(walkT * 2)) * 0.045 : Math.sin(t * 0.6) * 0.012) * unitScale;
       hips.position.set(restHips.pos.x, restHips.pos.y + bob, restHips.pos.z);
-      const hipPitch = isLeglessFloater ? (moving ? 0.12 : 0.04) : 0;
-      const hipYaw = (moving ? Math.sin(t) * 0.08 : 0) + tailWhipYaw * 0.55;
+      const hipPitch = isLeglessFloater ? (isActuallyMoving ? 0.12 : 0.04) : isSlideDash ? 0.12 : 0;
+      const hipYaw = (isSlideDash ? -0.22 : isActuallyMoving ? Math.sin(walkT) * 0.08 : 0) + tailWhipYaw * 0.72;
       _tmpEuler.set(hipPitch, hipYaw, 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
     }
 
-    // Serpentine torso sway, attack lunge, bite & spit arch
+    // Serpentine torso sway, attack lunge, slide dash, bite & spit arch
     const spine = bones["Spine"];
     const restSpine = boneRest["Spine"];
     if (spine && restSpine) {
-      const pitchForward = (moving ? 0.08 + Math.sin(t * 2) * 0.06 : Math.sin(t * 0.6) * 0.03) + attackPulse * 0.34;
-      const sway = moving ? Math.sin(t) * 0.11 : Math.sin(t * 0.6) * 0.04;
+      const pitchForward = (isSlideDash ? 0.26 : isActuallyMoving ? 0.08 + Math.sin(walkT * 2) * 0.06 : Math.sin(t * 0.6) * 0.03) + attackPulse * 0.34;
+      const sway = isSlideDash ? 0.06 : isActuallyMoving ? Math.sin(walkT) * 0.11 : Math.sin(t * 0.6) * 0.04;
       _tmpEuler.set(
         sideYawRig ? sway : pitchForward,
-        sway * 0.65,
+        sway * 0.65 + tailWhipYaw * 0.24,
         sideYawRig ? pitchForward * pitchSign : sway
       );
       _tmpQuat.setFromEuler(_tmpEuler);
@@ -895,26 +995,27 @@ export default function MonsterCharacterUltra({
 
     if (head && restHead && !headless && !brokenHead && !sideYawRig) {
       const headPitch = Math.sin(t * 0.7) * 0.05 + mouthNeckPitch * 0.8 + attackPulse * 0.12;
-      const headYaw = (moving ? Math.sin(t * 0.5) * 0.08 : Math.sin(t * 0.35) * 0.04) + handWindup * 0.06 - handSlash * 0.08;
+      const headYaw = (isActuallyMoving ? Math.sin(walkT * 0.5) * 0.08 : Math.sin(t * 0.35) * 0.04) + handWindup * 0.06 - handSlash * 0.08;
       _tmpEuler.set(headPitch, headYaw, 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       head.quaternion.copy(restHead.quat).multiply(_tmpQuat);
     }
 
-    const armSwing = spinning ? 0 : moving ? Math.sin(t) * 0.30 : Math.sin(t * 0.6) * 0.10;
-    const spinSpread = spinning ? 0.55 : 0;
+    const armSwing = spinning || isSlideDash ? 0 : isActuallyMoving ? Math.sin(walkT) * 0.30 : Math.sin(t * 0.6) * 0.10;
+    const spinSpread = spinning ? 0.55 : isSlideDash ? 0.32 : 0;
+    const dashArmBack = isSlideDash ? 0.42 : 0;
     if (lShoulder && restLShoulder) {
-      _tmpEuler.set(-armSwing * 0.4 - handWindup * 0.18 - handSlash * 0.22, handSlash * 0.06, 0.10 + attackPulse * 0.18 + handWindup * 0.14 + spinSpread * 0.65);
+      _tmpEuler.set(-armSwing * 0.4 - handWindup * 0.18 - handSlash * 0.22 + dashArmBack * 0.35, handSlash * 0.06, 0.10 + attackPulse * 0.18 + handWindup * 0.14 + spinSpread * 0.65);
       _tmpQuat.setFromEuler(_tmpEuler);
       lShoulder.quaternion.copy(restLShoulder.quat).multiply(_tmpQuat);
     }
     if (lArm && restLArm) {
-      _tmpEuler.set(-armSwing - attackPulse * 0.28 - handWindup * 0.36 - handSlash * 0.46, -handWindup * 0.08 + handSlash * 0.12, 0.14 + attackPulse * 0.24 + handWindup * 0.22 + spinSpread);
+      _tmpEuler.set(-armSwing - attackPulse * 0.28 - handWindup * 0.36 - handSlash * 0.46 + dashArmBack, -handWindup * 0.08 + handSlash * 0.12, 0.14 + attackPulse * 0.24 + handWindup * 0.22 + spinSpread);
       _tmpQuat.setFromEuler(_tmpEuler);
       lArm.quaternion.copy(restLArm.quat).multiply(_tmpQuat);
     }
     if (lForeArm && restLForeArm) {
-      const lElbow = spinning ? -0.15 : -0.18 + (moving ? Math.cos(t) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
+      const lElbow = spinning ? -0.15 : isSlideDash ? -0.35 : -0.18 + (isActuallyMoving ? Math.cos(walkT) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
       _tmpEuler.set(lElbow, 0, -handSlash * 0.10);
       _tmpQuat.setFromEuler(_tmpEuler);
       lForeArm.quaternion.copy(restLForeArm.quat).multiply(_tmpQuat);
@@ -925,17 +1026,17 @@ export default function MonsterCharacterUltra({
       lHand.quaternion.copy(restLHand.quat).multiply(_tmpQuat);
     }
     if (rShoulder && restRShoulder) {
-      _tmpEuler.set(armSwing * 0.4 - handWindup * 0.18 - handSlash * 0.22, -handWindup * 0.06 - handSlash * 0.06, -0.10 - attackPulse * 0.18 - handWindup * 0.14 - spinSpread * 0.65);
+      _tmpEuler.set(armSwing * 0.4 - handWindup * 0.18 - handSlash * 0.22 + dashArmBack * 0.35, -handWindup * 0.06 - handSlash * 0.06, -0.10 - attackPulse * 0.18 - handWindup * 0.14 - spinSpread * 0.65);
       _tmpQuat.setFromEuler(_tmpEuler);
       rShoulder.quaternion.copy(restRShoulder.quat).multiply(_tmpQuat);
     }
     if (rArm && restRArm) {
-      _tmpEuler.set(armSwing - attackPulse * 0.28 - handWindup * 0.36 - handSlash * 0.46, handWindup * 0.08 - handSlash * 0.12, -0.14 - attackPulse * 0.24 - spinSpread - handWindup * 0.22);
+      _tmpEuler.set(armSwing - attackPulse * 0.28 - handWindup * 0.36 - handSlash * 0.46 + dashArmBack, handWindup * 0.08 - handSlash * 0.12, -0.14 - attackPulse * 0.24 - spinSpread - handWindup * 0.22);
       _tmpQuat.setFromEuler(_tmpEuler);
       rArm.quaternion.copy(restRArm.quat).multiply(_tmpQuat);
     }
     if (rForeArm && restRForeArm) {
-      const rElbow = spinning ? -0.15 : -0.18 - (moving ? Math.cos(t) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
+      const rElbow = spinning ? -0.15 : isSlideDash ? -0.35 : -0.18 - (isActuallyMoving ? Math.cos(walkT) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
       _tmpEuler.set(rElbow, handSlash * 0.08, -handWindup * 0.06 + handSlash * 0.10);
       _tmpQuat.setFromEuler(_tmpEuler);
       rForeArm.quaternion.copy(restRForeArm.quat).multiply(_tmpQuat);
@@ -963,28 +1064,49 @@ export default function MonsterCharacterUltra({
       floatingTail.quaternion.copy(restFloatingTail.quat).multiply(_tmpQuat);
     }
 
-    // Articulated Tail S-wave + TailWhip attack + Spin whip
+    // Articulated Tail S-wave + TailWhip attack + Spin whip + Slide coil
     for (let i = 1; i <= 5; i++) {
       const tailBone = bones[`Tail${i}` as MonsterBoneName];
       const restTailBone = boneRest[`Tail${i}` as MonsterBoneName];
       if (tailBone && restTailBone) {
-        const tailWave = Math.sin(t * 1.8 - i * 0.65) * (0.08 + i * 0.03);
+        const tailWave = isSlideDash ? 0 : Math.sin(t * 1.8 - i * 0.65) * (0.08 + i * 0.03);
         const spinTail = spinning ? -0.22 + Math.sin(t * 2.5 - i * 0.4) * 0.14 : 0;
-        const whipGain = 1.0 - (i - 1) * 0.10;
-        _tmpEuler.set(tailWhipPitch * whipGain, tailWave + tailWhipYaw * whipGain + spinTail, tailWhipPitch * 0.35 * whipGain);
+        const dashCoilYaw = isSlideDash ? -0.24 - i * 0.04 : 0;
+        const dashCoilPitch = isSlideDash ? 0.10 : 0;
+        const whipGain = 1.0 - (i - 1) * 0.08;
+        _tmpEuler.set((tailWhipPitch + dashCoilPitch) * whipGain, tailWave + tailWhipYaw * whipGain + spinTail + dashCoilYaw, tailWhipPitch * 0.35 * whipGain);
         _tmpQuat.setFromEuler(_tmpEuler);
         tailBone.quaternion.copy(restTailBone.quat).multiply(_tmpQuat);
       }
     }
 
-    // Leg stride cycle:
+    // Leg stride cycle or braced forward slide stance:
     // In -X forward native space: -Z swings thigh forward (-X), +Z bends shin backward (+X).
-    const stride = moving && !missingLeg ? Math.sin(t) * 0.42 : 0;
-    const lKneeBend = moving && !missingLeg ? Math.max(0, Math.sin(t + 0.55)) * 0.48 : 0.06;
-    const rKneeBend = moving && !missingLeg ? Math.max(0, -Math.sin(t + 0.55)) * 0.48 : 0.06;
+    const strideAmp = hasArticulatedTail ? 0.34 : 0.42;
+    const kneeAmp = hasArticulatedTail ? 0.40 : 0.48;
+    const lStride = isSlideDash && !missingLeg
+      ? 0.54
+      : isActuallyMoving && !missingLeg
+      ? Math.sin(walkT) * strideAmp
+      : 0;
+    const rStride = isSlideDash && !missingLeg
+      ? 0.48
+      : isActuallyMoving && !missingLeg
+      ? Math.sin(walkT) * strideAmp
+      : 0;
+    const lKneeBend = isSlideDash && !missingLeg
+      ? 0.58
+      : isActuallyMoving && !missingLeg
+      ? Math.max(0, Math.sin(walkT + 0.55)) * kneeAmp
+      : 0.06;
+    const rKneeBend = isSlideDash && !missingLeg
+      ? 0.16
+      : isActuallyMoving && !missingLeg
+      ? Math.max(0, -Math.sin(walkT + 0.55)) * kneeAmp
+      : 0.06;
 
     if (lUpLeg && restLUpLeg) {
-      _tmpEuler.set(sideYawRig ? 0 : stride, 0, sideYawRig ? -stride * pitchSign : 0);
+      _tmpEuler.set(sideYawRig ? 0 : lStride, 0, sideYawRig ? -lStride * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       lUpLeg.quaternion.copy(restLUpLeg.quat).multiply(_tmpQuat);
     }
@@ -994,14 +1116,14 @@ export default function MonsterCharacterUltra({
       lLeg.quaternion.copy(restLLeg.quat).multiply(_tmpQuat);
     }
     if (lFoot && restLFoot) {
-      const lAnkle = -stride * 0.3 + lKneeBend * 0.4;
+      const lAnkle = -lStride * 0.3 + lKneeBend * 0.4;
       _tmpEuler.set(sideYawRig ? 0 : lAnkle, 0, sideYawRig ? -lAnkle * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       lFoot.quaternion.copy(restLFoot.quat).multiply(_tmpQuat);
     }
 
     if (rUpLeg && restRUpLeg) {
-      _tmpEuler.set(sideYawRig ? 0 : -stride, 0, sideYawRig ? stride * pitchSign : 0);
+      _tmpEuler.set(sideYawRig ? 0 : -rStride, 0, sideYawRig ? rStride * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       rUpLeg.quaternion.copy(restRUpLeg.quat).multiply(_tmpQuat);
     }
@@ -1011,7 +1133,7 @@ export default function MonsterCharacterUltra({
       rLeg.quaternion.copy(restRLeg.quat).multiply(_tmpQuat);
     }
     if (rFoot && restRFoot) {
-      const rAnkle = stride * 0.3 + rKneeBend * 0.4;
+      const rAnkle = rStride * 0.3 + rKneeBend * 0.4;
       _tmpEuler.set(sideYawRig ? 0 : rAnkle, 0, sideYawRig ? -rAnkle * pitchSign : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       rFoot.quaternion.copy(restRFoot.quat).multiply(_tmpQuat);

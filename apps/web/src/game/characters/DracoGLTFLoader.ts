@@ -31,11 +31,12 @@ function contextError(url: string, stage: string, error: unknown): Error {
 function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
   const source = new Uint8Array(buffer);
   const isLegacyMonster11 = url.endsWith("/splatter-monstro11.glb");
-  let normalized = source.slice();
+  let normalized = source;
   let changed = false;
 
   if (isLegacyMonster11 && normalized[0] === 0x67 && normalized[1] === 0x4c &&
       normalized[2] === 0x54 && normalized[3] === 0x46) {
+    normalized = source.slice();
     normalized[1] = 0x6c;
     changed = true;
     console.warn(`[DracoGLTFLoader] ${url}: corrigido em memória o byte 1 do magic GLB legado ("gLTF" → "glTF").`);
@@ -46,61 +47,75 @@ function normalizeLegacyGLB(buffer: ArrayBuffer, url: string): ArrayBuffer {
     return changed ? normalized.buffer as ArrayBuffer : buffer;
   }
 
-  const chunks: Array<{ type: number; data: Uint8Array }> = [];
   let offset = 12;
-  let jsonIndex = -1;
+  let patchedJsonBytes: Uint8Array | null = null;
+  let jsonChunkOffset = -1;
+  let jsonChunkLength = 0;
+
   while (offset + 8 <= normalized.byteLength) {
     const length = view.getUint32(offset, true);
     const type = view.getUint32(offset + 4, true);
     offset += 8;
-    if (offset + length > normalized.byteLength) return changed ? normalized.buffer as ArrayBuffer : buffer;
-    const data = normalized.slice(offset, offset + length);
+    if (offset + length > normalized.byteLength) {
+      return changed ? normalized.buffer as ArrayBuffer : buffer;
+    }
     if (type === 0x4e4f534a) {
-      jsonIndex = chunks.length;
+      jsonChunkOffset = offset;
+      jsonChunkLength = length;
       try {
-        const json = JSON.parse(new TextDecoder().decode(data).trim()) as GLBJson;
+        const jsonView = normalized.subarray(offset, offset + length);
+        const json = JSON.parse(new TextDecoder().decode(jsonView).trim()) as GLBJson;
         const hasDraco = json.meshes?.some((mesh) =>
           mesh.primitives?.some((primitive) => Boolean(primitive.extensions?.KHR_draco_mesh_compression))
         );
         if (hasDraco) {
+          let jsonChanged = false;
           json.extensionsUsed ??= [];
           json.extensionsRequired ??= [];
           if (!json.extensionsUsed.includes("KHR_draco_mesh_compression")) {
             json.extensionsUsed.push("KHR_draco_mesh_compression");
-            changed = true;
+            jsonChanged = true;
           }
           if (!json.extensionsRequired.includes("KHR_draco_mesh_compression")) {
             json.extensionsRequired.push("KHR_draco_mesh_compression");
-            changed = true;
+            jsonChanged = true;
           }
-          if (changed) {
+          if (jsonChanged) {
+            changed = true;
             const encoded = new TextEncoder().encode(JSON.stringify(json));
             const paddedLength = Math.ceil(encoded.byteLength / 4) * 4;
             const padded = new Uint8Array(paddedLength);
             padded.fill(0x20);
             padded.set(encoded);
-            chunks.push({ type, data: padded });
-            offset += length;
-            while (offset + 8 <= normalized.byteLength) {
-              const nextLength = view.getUint32(offset, true);
-              const nextType = view.getUint32(offset + 4, true);
-              offset += 8;
-              if (offset + nextLength > normalized.byteLength) break;
-              chunks.push({ type: nextType, data: normalized.slice(offset, offset + nextLength) });
-              offset += nextLength;
-            }
-            break;
+            patchedJsonBytes = padded;
           }
         }
       } catch {
         // Leave malformed JSON untouched
       }
+      break;
     }
-    chunks.push({ type, data });
     offset += length;
   }
 
-  if (!changed || jsonIndex < 0) return normalized.buffer as ArrayBuffer;
+  if (!changed) return buffer;
+  if (!patchedJsonBytes || jsonChunkOffset < 0) return normalized.buffer as ArrayBuffer;
+
+  const chunks: Array<{ type: number; data: Uint8Array }> = [];
+  offset = 12;
+  while (offset + 8 <= normalized.byteLength) {
+    const length = view.getUint32(offset, true);
+    const type = view.getUint32(offset + 4, true);
+    offset += 8;
+    if (offset + length > normalized.byteLength) break;
+    if (offset === jsonChunkOffset && length === jsonChunkLength && type === 0x4e4f534a) {
+      chunks.push({ type, data: patchedJsonBytes });
+    } else {
+      chunks.push({ type, data: normalized.subarray(offset, offset + length) });
+    }
+    offset += length;
+  }
+
   const totalLength = 12 + chunks.reduce((sum, chunk) => sum + 8 + chunk.data.byteLength, 0);
   const output = new Uint8Array(totalLength);
   const outputView = new DataView(output.buffer);
@@ -300,6 +315,48 @@ async function loadUncached(url: string, strictSkeleton = true): Promise<GLTF> {
     validateParsedScene(gltf, url, strictSkeleton);
     return gltf;
   } catch (error) { throw contextError(url, "decodificação Draco/parse GLTFLoader/montagem da cena", error); }
+}
+
+const compiledByRenderer = new WeakMap<object, WeakSet<THREE.Object3D>>();
+
+export async function precompileGLTFShaders(
+  object: THREE.Object3D | null | undefined,
+  renderer: unknown,
+  camera: THREE.Camera | null | undefined,
+  targetScene?: THREE.Scene | null
+): Promise<void> {
+  if (!object || !renderer || !camera || typeof renderer !== "object") return;
+  let compiledSet = compiledByRenderer.get(renderer);
+  if (!compiledSet) {
+    compiledSet = new WeakSet<THREE.Object3D>();
+    compiledByRenderer.set(renderer, compiledSet);
+  }
+  if (compiledSet.has(object)) return;
+  compiledSet.add(object);
+
+  const rendererLike = renderer as {
+    compileAsync?: (
+      obj: THREE.Object3D,
+      cam: THREE.Camera,
+      scene?: THREE.Scene | null
+    ) => Promise<unknown>;
+    compile?: (
+      obj: THREE.Object3D,
+      cam: THREE.Camera,
+      scene?: THREE.Scene | null
+    ) => unknown;
+  };
+
+  try {
+    if (typeof rendererLike.compileAsync === "function") {
+      await rendererLike.compileAsync(object, camera, targetScene ?? undefined);
+    } else if (typeof rendererLike.compile === "function") {
+      rendererLike.compile(object, camera, targetScene ?? undefined);
+    }
+  } catch (err) {
+    compiledSet.delete(object);
+    console.warn("[DracoGLTFLoader] Falha não fatal na pré-compilação de shaders do GLB:", err);
+  }
 }
 
 export function loadDracoGLTF(url: string, strictSkeleton = true): Promise<GLTF> {

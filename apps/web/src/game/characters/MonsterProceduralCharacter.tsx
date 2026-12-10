@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
 import {
   createProceduralSurfaceMaps,
-  createWebGPUSurfaceNodeMaterial,
   type ProceduralPBRMaps,
 } from "./proceduralSurfaceMaps";
 
@@ -42,7 +40,9 @@ type Built = {
   bones: THREE.Bone[];
   boneMap: Record<string, THREE.Bone>;
   material: THREE.MeshStandardMaterial;
-  node: MeshStandardNodeMaterial;
+  node: THREE.Material | null;
+  baseColor: string;
+  maps: ProceduralPBRMaps;
   headBone: THREE.Bone | null;
   neckStump: THREE.Mesh;
   brokenSkullGroup: THREE.Group;
@@ -267,15 +267,6 @@ function build(kind: ProceduralMonsterKind): Built {
     roughnessMap: maps.roughnessMap,
     roughness: 0.72,
   });
-  const node = createWebGPUSurfaceNodeMaterial({
-    baseColorHex: color,
-    maps,
-    normalScale: 1,
-    roughnessMultiplier: 0.9,
-    aoIntensity: 1.15,
-    useSecondaryUVForAO: false,
-    vertexColors: false,
-  });
 
   const mesh = new THREE.SkinnedMesh(geo, material);
   mesh.castShadow = true;
@@ -364,7 +355,9 @@ function build(kind: ProceduralMonsterKind): Built {
     bones,
     boneMap,
     material,
-    node,
+    node: null,
+    baseColor: color,
+    maps,
     headBone: head,
     neckStump,
     brokenSkullGroup,
@@ -405,17 +398,42 @@ export default function MonsterProceduralCharacter({
   const animClock = useRef(animation);
   const { gl } = useThree();
   const rig = useMemo(() => build(kind), [kind]);
-  const isGPU = gl instanceof WebGPURenderer;
+  const isGPU = Boolean((gl as { isWebGPURenderer?: boolean }).isWebGPURenderer);
 
   useEffect(() => {
-    rig.mesh.material = isGPU ? rig.node : rig.material;
+    let cancelled = false;
+    if (!isGPU) {
+      rig.mesh.material = rig.material;
+      return;
+    }
+    if (rig.node) {
+      rig.mesh.material = rig.node;
+      return;
+    }
+    void import("./webgpuSurfaceMaterial").then(({ createWebGPUSurfaceNodeMaterial }) => {
+      if (cancelled) return;
+      const node = createWebGPUSurfaceNodeMaterial({
+        baseColorHex: rig.baseColor,
+        maps: rig.maps,
+        normalScale: 1,
+        roughnessMultiplier: 0.9,
+        aoIntensity: 1.15,
+        useSecondaryUVForAO: false,
+        vertexColors: false,
+      });
+      rig.node = node;
+      rig.mesh.material = node;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [rig, isGPU]);
 
   useEffect(() => {
     return () => {
       rig.geometry.dispose();
       rig.material.dispose();
-      rig.node.dispose();
+      rig.node?.dispose();
       rig.extraDisposables.forEach((d) => d.dispose());
     };
   }, [rig]);
@@ -511,8 +529,10 @@ export default function MonsterProceduralCharacter({
 
     rig.material.transparent = dissolve > 0;
     rig.material.opacity = 1 - dissolve;
-    rig.node.opacity = 1 - dissolve;
-    rig.node.transparent = dissolve > 0;
+    if (rig.node) {
+      rig.node.opacity = 1 - dissolve;
+      rig.node.transparent = dissolve > 0;
+    }
 
     const baseScale: [number, number, number] =
       kind === "brute"

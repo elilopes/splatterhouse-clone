@@ -1043,7 +1043,6 @@ async function main() {
   const outGlb = writeGLB(outJson, finalBin);
   const targets = [
     join(root, "apps/web/public/splatter-monstro12.glb"),
-    join(root, "public/splatter-monstro12.glb"),
   ];
   for (const t of targets) {
     await mkdir(dirname(t), { recursive: true });
