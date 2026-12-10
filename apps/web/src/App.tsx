@@ -141,6 +141,7 @@ export default function App() {
   const [gameRunId, setGameRunId] = useState(0);
   const [isGlbViewerOpen, setIsGlbViewerOpen] = useState(false);
   const [message, setMessage] = useState("Modo visitante — progresso salvo neste dispositivo");
+  const [mouseSensitivity, setMouseSensitivity] = useState(1.0);
   const [graphicsQuality,setGraphicsQuality] = useState<GraphicsQuality>(() => {
     try {
       const saved=localStorage.getItem("splatterhouse-graphics-quality");
@@ -248,6 +249,7 @@ export default function App() {
           </header>
           <section className="game-layout">
             <div className="game-frame">
+              <button type="button" className="pause-btn-topleft" aria-label="Pausar jogo" onClick={() => setPaused(true)}>II</button>
               <GameErrorBoundary onReset={() => setScreen("title")}>
                 <Suspense
                   fallback={
@@ -261,6 +263,7 @@ export default function App() {
                     graphicsQuality={graphicsQuality}
                     paused={paused||phase3Cleared||rickDead}
                     initialStage={selectedStartStage}
+                    mouseSensitivity={mouseSensitivity}
                     onScore={points=>setProgress(p=>({...p,totalScore:p.totalScore+points}))}
                     onKill={()=>setProgress(p=>({...p,totalKills:p.totalKills+1}))}
                     onPhase3Clear={()=>setPhase3Cleared(true)}
@@ -278,7 +281,23 @@ export default function App() {
                 <div><small>LOCAL</small><strong>{currentPhase===1?"TERRENO":currentPhase===2?"MANSÃO":currentPhase===3?"CORREDOR":currentPhase===4?"PORÃO":currentPhase===5?"MASMORRA":currentPhase===6?"CEMITÉRIO":currentPhase===7?"CAVERNA":currentPhase===8?"LABORATÓRIO":"FLORESTA"}</strong></div>
                 <div><small>PONTUAÇÃO</small><strong>{progress.totalScore.toLocaleString("pt-BR")}</strong></div>
               </div>
-              {paused&&!phase3Cleared&&<div className="pause-overlay"><h2>JOGO PAUSADO</h2><button onClick={()=>setPaused(false)}>CONTINUAR</button><button className="secondary" onClick={()=>setScreen("title")}>MENU INICIAL</button></div>}
+              {paused&&!phase3Cleared&&<div className="pause-overlay">
+                <h2>JOGO PAUSADO</h2>
+                <div className="pause-settings-group">
+                  <label htmlFor="mouse-sens-slider">SENSIBILIDADE DO MOUSE / MIRA: {mouseSensitivity.toFixed(1)}x</label>
+                  <input
+                    id="mouse-sens-slider"
+                    type="range"
+                    min="0.2"
+                    max="3.0"
+                    step="0.1"
+                    value={mouseSensitivity}
+                    onChange={(e) => setMouseSensitivity(parseFloat(e.target.value))}
+                  />
+                </div>
+                <button onClick={()=>setPaused(false)}>CONTINUAR</button>
+                <button className="secondary" onClick={()=>setScreen("title")}>MENU PRINCIPAL</button>
+              </div>}
               {rickDead&&<div className="pause-overlay rick-death-overlay">
                 <span className="eyebrow">FIM DE JOGO</span>
                 <h2>RICK MORREU</h2>

@@ -170,3 +170,11 @@
 .action-lockon{background:#304156d9;border-color:#88b8f0}
 .action-lockon.is-active{background:#9f5e16e8;border-color:#ffd166;color:#fff4d1;box-shadow:0 0 14px #ffb70388}
 @media(max-width:850px){.tps-weapon-hud{top:82px;right:7px}.tps-lock-badge{margin-top:4px;padding:2px 5px;font-size:8px}}
+
+.pause-btn-topleft{position:absolute;top:14px;left:14px;z-index:25;width:44px;height:44px;border:1px solid #8f3035;background:#a92d35ee;backdrop-filter:blur(3px);color:#fff;font-size:16px;font-weight:900;letter-spacing:.1em;border-radius:4px;box-shadow:0 4px 16px #0009;cursor:pointer;display:grid;place-items:center;touch-action:none}
+.pause-btn-topleft:hover{filter:brightness(1.2)}
+.tps-crosshair.is-firing{transform:translate(-50%,-50%) scale(1.65)!important}
+.tps-crosshair.is-firing.ads{transform:translate(-50%,-50%) scale(1.1)!important}
+.pause-settings-group{display:grid;gap:6px;width:min(320px,85vw);text-align:left;background:#141012;border:1px solid #4a272b;padding:14px;border-radius:6px;margin:6px 0 12px 0}
+.pause-settings-group label{font-size:11px;font-weight:800;letter-spacing:.12em;color:#e2a5a9}
+.pause-settings-group input[type="range"]{width:100%;accent-color:#bd3b43;cursor:pointer}

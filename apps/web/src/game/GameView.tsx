@@ -63,6 +63,7 @@ type Props = {
   initialStage?:1|2|3|4|5|6|7|8|9;
   onPhase3Clear?:()=>void;
   onRickDeath:()=>void;
+  mouseSensitivity?:number;
 };
 type WeaponId = "sickle" | "pipe" | "machete" | "shotgun";
 type EnemyKind = "crawler" | "brute" | "spitter";
@@ -90,7 +91,7 @@ type BulletTracer = {
   id:number; x0:number; y0:number; z0:number; x1:number; y1:number; z1:number; age:number;
 };
 type TpsHudState = {
-  ammo:number; maxAmmo:number; reloading:boolean; ads:boolean; hitMarker:"none"|"body"|"head"; lockedTarget:boolean; lockedTargetKind:EnemyKind|null;
+  ammo:number; maxAmmo:number; reloading:boolean; ads:boolean; hitMarker:"none"|"body"|"head"; lockedTarget:boolean; lockedTargetKind:EnemyKind|null; isFiring:boolean;
 };
 
 const makeEnemy = (id:number, x:number, z:number, kind:EnemyKind, animation:number, activated=false): EnemyState => ({
@@ -110,7 +111,7 @@ type WorldControls = {
   horizontal:number; depth:number; attack:boolean; grab:boolean; jump:boolean; crouch:boolean; pickup:boolean; slide:boolean; superJump:boolean; escorrao:boolean; headKick:boolean; superPunch:boolean;
 };
 type TpsAimInput = { yawDelta:number; pitchDelta:number; ads:boolean; reload:boolean; lockOnToggle:boolean; lockOnCycle:boolean };
-type WorldProps = Omit<Props, "graphicsQuality" | "onRickDeath"> & {
+type WorldProps = Omit<Props, "graphicsQuality" | "onRickDeath" | "mouseSensitivity"> & {
   controls:React.MutableRefObject<WorldControls>;
   queuedActions:React.MutableRefObject<Partial<Record<WorldActionKey,boolean>>>;
   characterMode:"standard"|"high"|"ultra";
@@ -125,6 +126,7 @@ type WorldProps = Omit<Props, "graphicsQuality" | "onRickDeath"> & {
   onRickHit:()=>void;
   onBossHealth:(health:number,maxHealth:number)=>void;
   onBossHudVisible:(visible:boolean)=>void;
+  mouseSensitivity:number;
 };
 type PipeAttackStyle = "bat" | "overhead";
 type PipeCombo = { steps:PipeAttackStyle[]; elapsed:number; stepIndex:number; hit:boolean };
@@ -797,7 +799,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const lockFloorRingRef=useRef<THREE.Mesh|null>(null);
   const lockTetherRef=useRef<THREE.Mesh|null>(null);
   const tpsDodgeVelRef=useRef({x:0,z:0});
-  const lastTpsHud=useRef<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none",lockedTarget:false,lockedTargetKind:null});
+  const lastTpsHud=useRef<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none",lockedTarget:false,lockedTargetKind:null,isFiring:false});
 
   const getEnemyLockMetrics=(e:EnemyState)=>{
     const scaleY=e.kind==="brute"?1.28:e.kind==="crawler"?0.56:1.0;
@@ -3321,6 +3323,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       perspCamRef.up.set(0,1,0);
       perspCamRef.lookAt(lookX,lookY,lookZ);
 
+      const isPhase3=phase===3||phase===9;
       const nextHud:TpsHudState={
         ammo:tpsAmmo.current,
         maxAmmo:TPS_MAG_SIZE,
@@ -3329,6 +3332,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         hitMarker:hitMarkerKind.current,
         lockedTarget:!!activeLockedEnemy,
         lockedTargetKind:activeLockedEnemy?.kind??null,
+        isFiring:isPhase3&&motion.current.attackTime>0,
       };
       if(
         nextHud.ammo!==lastTpsHud.current.ammo||
@@ -3336,7 +3340,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         nextHud.ads!==lastTpsHud.current.ads||
         nextHud.hitMarker!==lastTpsHud.current.hitMarker||
         nextHud.lockedTarget!==lastTpsHud.current.lockedTarget||
-        nextHud.lockedTargetKind!==lastTpsHud.current.lockedTargetKind
+        nextHud.lockedTargetKind!==lastTpsHud.current.lockedTargetKind||
+        nextHud.isFiring!==lastTpsHud.current.isFiring
       ){
         lastTpsHud.current=nextHud;
         onTpsHudUpdate(nextHud);
@@ -3498,7 +3503,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   </group>;
 }
 
-export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear,onRickDeath}:Props) {
+export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear,onRickDeath,mouseSensitivity=1.0}:Props) {
   const [rendererMode,setRendererMode]=useState<"webgpu"|"webgl"|null>(null);
   const [worldPhase,setWorldPhase]=useState<1|2|3|4|5|6|7|8|9>(initialStage);
   const [phaseLoading,setPhaseLoading]=useState(true);
@@ -3519,7 +3524,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   const tpsAimRef=useRef<TpsAimInput>({yawDelta:0,pitchDelta:0,ads:false,reload:false,lockOnToggle:false,lockOnCycle:false});
   const lastMouseRef=useRef<{x:number;y:number}|null>(null);
   const lookTouchRef=useRef<{id:number;x:number;y:number}|null>(null);
-  const [tpsHud,setTpsHud]=useState<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none",lockedTarget:false,lockedTargetKind:null});
+  const [tpsHud,setTpsHud]=useState<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none",lockedTarget:false,lockedTargetKind:null,isFiring:false});
   const [heldThrowableKind,setHeldThrowableKind]=useState<ThrowableKind|null>(null);
   const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
@@ -3637,7 +3642,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
     onPointerMove={e=>{
       if(!isPhase3||paused)return;
       if(e.pointerType==="mouse"){
-        const sens=tpsAimRef.current.ads?0.0024:0.0038;
+        const sens=(tpsAimRef.current.ads?0.0024:0.0038)*mouseSensitivity;
         if(document.pointerLockElement===viewportRef.current){
           tpsAimRef.current.yawDelta-=e.movementX*sens;
           tpsAimRef.current.pitchDelta-=e.movementY*sens*0.75;
@@ -3654,8 +3659,8 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
         const dx=e.clientX-lookTouchRef.current.x;
         const dy=e.clientY-lookTouchRef.current.y;
         lookTouchRef.current={id:e.pointerId,x:e.clientX,y:e.clientY};
-        tpsAimRef.current.yawDelta-=dx*0.0052;
-        tpsAimRef.current.pitchDelta-=dy*0.0042;
+        tpsAimRef.current.yawDelta-=dx*0.0052*mouseSensitivity;
+        tpsAimRef.current.pitchDelta-=dy*0.0042*mouseSensitivity;
       }
     }}
     onPointerUp={e=>{
@@ -3708,7 +3713,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} queuedActions={queuedActions} characterMode={characterMode} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onBossHudVisible={setBossHudVisible} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} queuedActions={queuedActions} characterMode={characterMode} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onBossHudVisible={setBossHudVisible} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)} mouseSensitivity={mouseSensitivity}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(
@@ -3717,7 +3722,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
       </div>
     )}
     {isPhase3&&<>
-      <div className={`tps-crosshair${tpsHud.ads?" ads":""}${tpsHud.hitMarker!=="none"?` hit-${tpsHud.hitMarker}`:""}${tpsHud.lockedTarget?" is-locked":""}`} aria-hidden="true">
+      <div className={`tps-crosshair${tpsHud.ads?" ads":""}${tpsHud.isFiring?" is-firing":""}${tpsHud.hitMarker!=="none"?` hit-${tpsHud.hitMarker}`:""}${tpsHud.lockedTarget?" is-locked":""}`} aria-hidden="true">
         <span className="tps-pip tps-top"/><span className="tps-pip tps-bottom"/><span className="tps-pip tps-left"/><span className="tps-pip tps-right"/><span className="tps-dot"/>
       </div>
       <div className="tps-weapon-hud">
