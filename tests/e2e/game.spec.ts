@@ -19,7 +19,7 @@ test.describe("Splatterhouse 3D — Chromium E2E", () => {
       await expect(page.locator(".glb-viewer-anim-btn")).toHaveCount(4);
     }
 
-    await page.getByRole("button", { name: "X" }).click();
+    await page.locator("button.glb-viewer-close").click();
     expect(pageErrors).toEqual([]);
   });
 
@@ -31,14 +31,15 @@ test.describe("Splatterhouse 3D — Chromium E2E", () => {
     await page.locator("#graphics-quality").selectOption("ultra");
 
     const stages = [
-      { label: "Exterior da mansão", hud: "01/08" },
-      { label: "Guardião da caverna", hud: "07/08" },
-      { label: "Laboratório abandonado", hud: "08/08" },
+      { label: "Exterior da mansão", hud: "01/11" },
+      { label: "Guardião da caverna", hud: "07/11" },
+      { label: "Laboratório abandonado", hud: "08/11" },
     ];
 
     for (const stage of stages) {
       await page.locator(".direct-stage-card", { hasText: stage.label }).click();
-      await expect(page.locator(".hud")).toContainText(stage.hud);
+      await expect(page.getByRole("status")).toContainText("Carregando fase...", { timeout: 5_000 });
+      await expect(page.locator(".hud")).toContainText(stage.hud, { timeout: 30_000 });
       await expect(page.locator(".game-frame canvas")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText("ERRO AO CARREGAR A FASE")).toHaveCount(0);
       await page.getByRole("button", { name: "Menu inicial" }).click();
