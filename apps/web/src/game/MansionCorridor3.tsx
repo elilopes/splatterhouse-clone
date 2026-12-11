@@ -97,7 +97,8 @@ export function isPhase11Walkable(
       const hitsNightstand =
         Math.abs(x - door.side * 12.35) < 0.28 + margin * 0.6 &&
         Math.abs(z - (door.z - 1.95)) < 0.28 + margin * 0.6;
-      return !hitsBed && !hitsNightstand;
+      const blockedByWallBeforeDoor = absX <= 7.05 && Math.abs(z - door.z) > 0.56;
+      return !blockedByWallBeforeDoor && !hitsBed && !hitsNightstand;
     }
   }
   return false;
