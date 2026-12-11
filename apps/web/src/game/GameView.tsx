@@ -3,13 +3,15 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import RickTaylorCharacter, { type RickMotion } from "./characters/RickTaylorCharacter";
-import { CORRIDOR_COVERS, CORRIDOR_DOORS, MansionCorridor3 } from "./MansionCorridor3";
+import { CORRIDOR_COVERS, CORRIDOR_DOORS, MansionCorridor3, getCorridorRoomAt, isPhase11Walkable } from "./MansionCorridor3";
 import { CEMETERY_HANGING_TREES, CaveBossArena, CaveSkullBoss, HauntedCemetery, MansionBasement, UndergroundDungeon, getCemeteryTreeAttachPoint } from "./AdditionalStages";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
 import { loadDracoGLTF, precompileGLTFShaders } from "./characters/DracoGLTFLoader";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { AbandonedLaboratory, DoctorWestBoss } from "./AbandonedLaboratory";
 import { FOREST_LANTERNS, FOREST_TRAIL_HALF_WIDTH, ForestTrail9, clampToForestTrail, getForestEnemyLogLift, getForestTrailCenterX, getForestTrailFrame, isBlockedByForestLog, resolveForestLogOverlap } from "./ForestTrail9";
+import { DEFAULT_KEY_BINDINGS, formatKeyLabel, normalizeKey, type KeyBindings } from "./keyBindings";
+import { MAZE_ROOMS, MAZE_ROOM_HALF_X, MAZE_ROOM_MAX_Z, MAZE_ROOM_MIN_Z, MAZE_TIME_LIMIT_SECONDS, MansionMaze10, MazeMinimap, type MazePortalType, type MazeRoomId } from "./MazeStage10";
 
 const RickTaylorCharacter3DHDPlayer = lazy(() =>
   import("./characters/RickTaylorCharacter3DHD").then((m) => ({ default: m.RickTaylorCharacter3DHDPlayer }))
@@ -58,12 +60,13 @@ type Props = {
   onScore:(points:number)=>void;
   onKill:()=>void;
   paused:boolean;
-  onStageChange:(stage:1|2|3|4|5|6|7|8|9)=>void;
+  onStageChange:(stage:1|2|3|4|5|6|7|8|9|10|11)=>void;
   graphicsQuality:GraphicsQuality;
-  initialStage?:1|2|3|4|5|6|7|8|9;
+  initialStage?:1|2|3|4|5|6|7|8|9|10|11;
   onPhase3Clear?:()=>void;
-  onRickDeath:()=>void;
+  onRickDeath:(reason?:string)=>void;
   mouseSensitivity?:number;
+  keyBindings?:KeyBindings;
 };
 type WeaponId = "sickle" | "pipe" | "machete" | "shotgun";
 type EnemyKind = "crawler" | "brute" | "spitter";
@@ -92,6 +95,18 @@ type BulletTracer = {
 };
 type TpsHudState = {
   ammo:number; maxAmmo:number; reloading:boolean; ads:boolean; hitMarker:"none"|"body"|"head"; lockedTarget:boolean; lockedTargetKind:EnemyKind|null; isFiring:boolean;
+};
+type MazeHudState = {
+  roomId:MazeRoomId;
+  timeRemaining:number;
+  roomName:string;
+  floorLabel:string;
+  enemiesAlive:number;
+  roomCleared:boolean;
+  visitedRooms:MazeRoomId[];
+  clearedRooms:MazeRoomId[];
+  playerPos:{x:number;z:number};
+  exits:Array<{ label:string; type:MazePortalType; isExit:boolean }>;
 };
 
 const makeEnemy = (id:number, x:number, z:number, kind:EnemyKind, animation:number, activated=false): EnemyState => ({
@@ -126,7 +141,11 @@ type WorldProps = Omit<Props, "graphicsQuality" | "onRickDeath" | "mouseSensitiv
   onRickHit:()=>void;
   onBossHealth:(health:number,maxHealth:number)=>void;
   onBossHudVisible:(visible:boolean)=>void;
+  onMazeHudUpdate:(hud:MazeHudState)=>void;
+  onMazeTimeUp:()=>void;
+  pendingGroundClickRef:React.MutableRefObject<{ndcX:number;ndcY:number}|null>;
   mouseSensitivity:number;
+  keyBindings:KeyBindings;
 };
 type PipeAttackStyle = "bat" | "overhead";
 type PipeCombo = { steps:PipeAttackStyle[]; elapsed:number; stepIndex:number; hit:boolean };
@@ -679,7 +698,7 @@ function MansionEntranceArch() {
   ):null;
 }
 
-function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,queuedActions,characterMode,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit,onBossHealth,onBossHudVisible}:WorldProps) {
+function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear,controls,queuedActions,characterMode,zoomTargetRef,tpsAimRef,onTpsHudUpdate,onRickVisible,onStageLoading,spendEnergy,onHeldThrowableChange,onSecretCabinetHintChange,onRickHit,onBossHealth,onBossHudVisible,onMazeHudUpdate,onMazeTimeUp,pendingGroundClickRef,keyBindings}:WorldProps) {
   const { camera, set, size, gl, scene } = useThree();
   const threeRef=useRef({gl,scene,camera});
   threeRef.current={gl,scene,camera};
@@ -718,8 +737,24 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const phase3InitialWaveSpawned=useRef(false);
   const rickVisibleSent=useRef(false);
   const rickReadyFrames=useRef(0);
-  const [phase,setPhase]=useState<1|2|3|4|5|6|7|8|9>(initialStage);
-  const isTpsStage=phase===3||phase===9;
+  const [phase,setPhase]=useState<1|2|3|4|5|6|7|8|9|10|11>(initialStage);
+  const isTpsStage=phase===3||phase===9||phase===11;
+  const [mazeRoomId,setMazeRoomId]=useState<MazeRoomId>("sala-entrada");
+  const mazeRoomIdRef=useRef<MazeRoomId>("sala-entrada");
+  const [mazeRoomCleared,setMazeRoomCleared]=useState(false);
+  const mazeRoomClearedRef=useRef(false);
+  const clearedMazeRoomsRef=useRef(new Set<MazeRoomId>());
+  const visitedMazeRoomsRef=useRef(new Set<MazeRoomId>(["sala-entrada"]));
+  const mazeTimeRemainingRef=useRef(MAZE_TIME_LIMIT_SECONDS);
+  const mazeTimeUpSentRef=useRef(false);
+  const mazeTransitionCooldownRef=useRef(0);
+  const lastMazeHudRef=useRef<{sec:number;room:MazeRoomId;alive:number;cleared:boolean;visitedCount:number;clearedCount:number;px:number;pz:number}|null>(null);
+  const clickMoveTargetRef=useRef<{x:number;z:number}|null>(null);
+  const clickMoveMarkerRef=useRef<THREE.Mesh|null>(null);
+  const clickRaycaster=useMemo(()=>new THREE.Raycaster(),[]);
+  const clickVec2=useMemo(()=>new THREE.Vector2(),[]);
+  const clickHitVec=useMemo(()=>new THREE.Vector3(),[]);
+  const clickPlane=useMemo(()=>new THREE.Plane(new THREE.Vector3(0,1,0),0),[]);
   const bossHudShownRef=useRef(initialStage===7);
   const ultraReadyRef=useRef(characterMode!=="ultra");
   const bossUltraReadyRef=useRef(characterMode!=="ultra"||initialStage!==7);
@@ -799,6 +834,10 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const lockFloorRingRef=useRef<THREE.Mesh|null>(null);
   const lockTetherRef=useRef<THREE.Mesh|null>(null);
   const tpsDodgeVelRef=useRef({x:0,z:0});
+  const flashlightSpotRef=useRef<THREE.SpotLight|null>(null);
+  const flashlightFillRef=useRef<THREE.PointLight|null>(null);
+  const flashlightTargetObj=useMemo(()=>new THREE.Object3D(),[]);
+  const flashCamDirVec=useMemo(()=>new THREE.Vector3(),[]);
   const lastTpsHud=useRef<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none",lockedTarget:false,lockedTargetKind:null,isFiring:false});
 
   const getEnemyLockMetrics=(e:EnemyState)=>{
@@ -990,6 +1029,75 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     setEnemyVersion(v=>v+1);
   };
 
+  const enterPhase11=()=>{
+    if(!player.current)return;
+    rickVisibleSent.current=false;
+    rickReadyFrames.current=0;
+    resetUltraMonsterDelay();
+    onStageLoading();
+    setPhase(11);onStageChange(11);
+    phase3ClearedSent.current=false;
+    phase3SpawnDelay.current=0;
+    phase3InitialWaveSpawned.current=false;
+    if(characterMode==="ultra"&&!ultraReadyRef.current){
+      ultraSpawnDelayRef.current=0.15;
+      setUltraMonstersReady(false);
+    }else{
+      ultraSpawnDelayRef.current=0;
+      setUltraMonstersReady(true);
+    }
+    player.current.position.set(0,0,26.0);
+    player.current.rotation.set(0,0,0);
+    player.current.visible=true;
+    tpsYaw.current=0;
+    tpsPitch.current=-0.02;
+    tpsRecoil.current=0;
+    tpsAmmo.current=TPS_MAG_SIZE;
+    tpsReloadTimer.current=0;
+    hitMarkerTimer.current=0;
+    hitMarkerKind.current="none";
+    lockedTargetIdRef.current=null;
+    tpsDodgeVelRef.current={x:0,z:0};
+    attackDirection.current={x:0,z:-1};
+    upperDeckAccess.current=false;
+    pendingShotgun.current=null;
+    pipeCombo.current=null;
+    spitHitCooldown.current=0;
+    rickHitCooldown.current=0;
+    jumpVelocity.current=0;
+    grounded.current=true;
+    specialJumpActive.current=false;
+    bossHudShownRef.current=false;onBossHudVisible(false);
+    specialJumpVel.current={x:0,z:0};
+    escorraoVel.current={x:0,z:0};
+    slideVel.current={x:0,z:0};
+    escorraoHitIds.current.clear();
+    jumpKickHitIds.current.clear();
+    motion.current.jumpHeight=0;
+    motion.current.superJumpTuck=false;
+    motion.current.crouch=false;
+    motion.current.grabStyle=null;
+    motion.current.weapon="shotgun";
+    setEquipped("shotgun");
+    spitProjectiles.current=[];
+    spitSplashes.current=[];
+    effects.current=[];
+    tracers.current=[];
+    severedHeads.current=[];
+    bloodPools.current=[];
+    openedCorridorDoors.current.clear();
+    triggeredCorridorWaves.current.clear();
+    enemies.current=[];
+    placeThrowableProps([{kind:"crate",x:-3.4,z:20},{kind:"stone",x:3.4,z:12},{kind:"bone",x:-3.0,z:-9},{kind:"crate",x:3.2,z:-27}],11);
+    if(size.width>0){
+      perspCamRef.aspect=size.width/Math.max(1,size.height);
+      perspCamRef.updateProjectionMatrix();
+    }
+    perspCamRef.position.set(0.72,1.88,29.1);
+    perspCamRef.lookAt(0.35,1.45,10.0);
+    setEnemyVersion(v=>v+1);
+  };
+
   const enterPhase9=()=>{
     if(!player.current)return;
     rickVisibleSent.current=false;
@@ -1076,13 +1184,16 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
   const enterPhase5=()=>{
     if(!player.current)return;rickVisibleSent.current=false;rickReadyFrames.current=0;resetUltraMonsterDelay();onStageLoading();setPhase(5);onStageChange(5);bossHudShownRef.current=false;onBossHudVisible(false);
-    player.current.position.set(-30,0,0);player.current.rotation.set(0,0,0);player.current.visible=true;
+    spitHitCooldown.current=0;rickHitCooldown.current=0;slideVel.current={x:0,z:0};
+    player.current.position.set(-30,0,0);player.current.rotation.set(0,-Math.PI/2,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;
-    enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];
-    placeThrowableProps([{kind:"bone",x:-23,z:0.4},{kind:"stone",x:-8,z:-0.45},{kind:"crate",x:7,z:0.45},{kind:"bone",x:27,z:-0.4},{kind:"stone",x:48,z:0.35}]);
+    enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];spitProjectiles.current=[];spitSplashes.current=[];
+    placeThrowableProps([{kind:"bone",x:-23,z:0.4},{kind:"stone",x:-8,z:-0.45},{kind:"crate",x:7,z:0.45},{kind:"bone",x:27,z:-0.4},{kind:"stone",x:48,z:0.35}],5);
     const wave:[number,EnemyKind][]=[[-15,"crawler"],[-4,"brute"],[10,"spitter"],[24,"crawler"],[39,"brute"]];
-    wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],0,p[1],i*1.1,true)));
-    camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);setEnemyVersion(v=>v+1);
+    wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],i%2?2.6:-2.6,p[1],i*1.1,true)));
+    camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);
+    if(orthoCamRef.current){orthoCamRef.current.position.set(-30,4.6,18);orthoCamRef.current.lookAt(-30,3.2,0);}
+    setEnemyVersion(v=>v+1);
   };
   const enterPhase8=()=>{
     if(!player.current)return;rickVisibleSent.current=false;rickReadyFrames.current=0;resetUltraMonsterDelay();onStageLoading();setPhase(8);onStageChange(8);bossHudShownRef.current=false;onBossHudVisible(false);phase3ClearedSent.current=false;
@@ -1134,6 +1245,87 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     camera.position.set(-30,4.6,18);camera.lookAt(-30,3.2,0);
     if(orthoCamRef.current){orthoCamRef.current.position.set(-30,4.6,18);orthoCamRef.current.lookAt(-30,3.2,0);}
     setEnemyVersion(v=>v+1);
+  };
+
+  const enterMazeRoom=(roomId:MazeRoomId,spawnX=0,spawnZ=3.8,spawnFacing={x:0,z:-1,rotY:0})=>{
+    if(!player.current)return;
+    const room=MAZE_ROOMS[roomId];
+    visitedMazeRoomsRef.current.add(roomId);
+    clickMoveTargetRef.current=null;
+    pendingGroundClickRef.current=null;
+    mazeRoomIdRef.current=roomId;
+    setMazeRoomId(roomId);
+    player.current.position.set(spawnX,0,spawnZ);
+    player.current.rotation.set(0,spawnFacing.rotY,0);
+    player.current.visible=true;
+    attackDirection.current={x:spawnFacing.x,z:spawnFacing.z};
+    facing.current=spawnFacing.x!==0?Math.sign(spawnFacing.x):1;
+    pendingShotgun.current=null;
+    pipeCombo.current=null;
+    spitHitCooldown.current=0;
+    jumpVelocity.current=0;
+    grounded.current=true;
+    specialJumpActive.current=false;
+    specialJumpVel.current={x:0,z:0};
+    escorraoVel.current={x:0,z:0};
+    slideVel.current={x:0,z:0};
+    escorraoHitIds.current.clear();
+    jumpKickHitIds.current.clear();
+    motion.current.jumpHeight=0;
+    motion.current.superJumpTuck=false;
+    motion.current.crouch=false;
+    motion.current.grabStyle=null;
+    spitProjectiles.current=[];
+    spitSplashes.current=[];
+    effects.current=[];
+    tracers.current=[];
+    severedHeads.current=[];
+    bloodPools.current=[];
+    placeThrowableProps(room.throwables,10);
+    const alreadyCleared=clearedMazeRoomsRef.current.has(roomId);
+    if(alreadyCleared){
+      enemies.current=[];
+      mazeRoomClearedRef.current=true;
+      setMazeRoomCleared(true);
+    }else{
+      mazeRoomClearedRef.current=false;
+      setMazeRoomCleared(false);
+      enemies.current=room.enemies.map((sp,idx)=>makeEnemy(nextEnemyId.current++,sp.x,sp.z,sp.kind,idx*1.15,true));
+    }
+    mazeTransitionCooldownRef.current=0.65;
+    if(orthoCamRef.current){
+      orthoCamRef.current.position.set(spawnX*0.28,11.4,spawnZ*0.22+11.4);
+      orthoCamRef.current.lookAt(spawnX*0.28,0.85,spawnZ*0.22-0.85);
+    }
+    setEnemyVersion(v=>v+1);
+  };
+
+  const enterPhase10=()=>{
+    if(!player.current)return;
+    rickVisibleSent.current=false;
+    rickReadyFrames.current=0;
+    resetUltraMonsterDelay();
+    onStageLoading();
+    setPhase(10);onStageChange(10);
+    bossHudShownRef.current=false;onBossHudVisible(false);
+    phase3ClearedSent.current=false;
+    rickHitCooldown.current=0;
+    setEquipped(null);motion.current.weapon=null;
+    clearedMazeRoomsRef.current.clear();
+    visitedMazeRoomsRef.current=new Set<MazeRoomId>(["sala-entrada"]);
+    clickMoveTargetRef.current=null;
+    pendingGroundClickRef.current=null;
+    mazeTimeRemainingRef.current=MAZE_TIME_LIMIT_SECONDS;
+    mazeTimeUpSentRef.current=false;
+    lastMazeHudRef.current=null;
+    enterMazeRoom("sala-entrada",0,3.8,{x:0,z:-1,rotY:0});
+    if(characterMode==="ultra"&&!ultraReadyRef.current){
+      ultraSpawnDelayRef.current=0.15;
+      setUltraMonstersReady(false);
+    }else{
+      ultraSpawnDelayRef.current=0;
+      setUltraMonstersReady(true);
+    }
   };
 
   useEffect(()=>{
@@ -1205,6 +1397,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     rickVisibleSent.current=false;
     rickReadyFrames.current=0;
     onStageLoading();
+    if(initialStage===11){enterPhase11();return;}
+    if(initialStage===10){enterPhase10();return;}
     if(initialStage===9){enterPhase9();return;}
     if(initialStage===8){enterPhase8();return;}
     if(initialStage===7){enterPhase7();return;}
@@ -1329,19 +1523,33 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     };
 
     let wallDist=44;
-    if(phase===3){
-      // Wall / floor / ceiling clip distance (doubled corridor X bounds ±6.46)
+    if(phase===3||phase===11){
+      // Wall / floor / ceiling clip distance (corridor X ±6.46, or open bedroom interior ±9.72 in Phase 11)
       if(Math.abs(rayDir.x)>1e-4){
-        const tWall=((rayDir.x>0?6.46:-6.46)-rayOrigin.x)/rayDir.x;
-        if(tWall>0.5&&tWall<wallDist)wallDist=tWall;
+        const roomOrigin=phase===11?getCorridorRoomAt(rayOrigin.x,rayOrigin.z):null;
+        let xBound=rayDir.x>0?6.46:-6.46;
+        if(phase===11){
+          if(roomOrigin){
+            xBound=rayDir.x>0?(roomOrigin.side>0?9.72:6.46):(roomOrigin.side<0?-9.72:-6.46);
+          }else{
+            const tCorridor=((rayDir.x>0?6.46:-6.46)-rayOrigin.x)/rayDir.x;
+            const zAtDoor=rayOrigin.z+rayDir.z*Math.max(0,tCorridor);
+            const targetDoor=CORRIDOR_DOORS.find(d=>openedCorridorDoors.current.has(d.id)&&d.side===Math.sign(rayDir.x)&&Math.abs(zAtDoor-d.z)<=0.82);
+            if(targetDoor)xBound=targetDoor.side*9.72;
+          }
+        }
+        const tWall=(xBound-rayOrigin.x)/rayDir.x;
+        if(tWall>0.35&&tWall<wallDist)wallDist=tWall;
       }
       if(Math.abs(rayDir.z)>1e-4){
-        const tEnd=((rayDir.z>0?30.1:-38.9)-rayOrigin.z)/rayDir.z;
-        if(tEnd>0.5&&tEnd<wallDist)wallDist=tEnd;
+        const roomOrigin=phase===11?getCorridorRoomAt(rayOrigin.x,rayOrigin.z):null;
+        const zBound=roomOrigin?(rayDir.z>0?roomOrigin.z+1.88:roomOrigin.z-1.88):(rayDir.z>0?30.1:-38.9);
+        const tEnd=(zBound-rayOrigin.z)/rayDir.z;
+        if(tEnd>0.35&&tEnd<wallDist)wallDist=tEnd;
       }
       if(Math.abs(rayDir.y)>1e-4){
         const tPlane=((rayDir.y>0?4.55:0.04)-rayOrigin.y)/rayDir.y;
-        if(tPlane>0.5&&tPlane<wallDist)wallDist=tPlane;
+        if(tPlane>0.35&&tPlane<wallDist)wallDist=tPlane;
       }
     }else{
       if(Math.abs(rayDir.z)>1e-4){
@@ -1668,7 +1876,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
 
   const doJumpKick=()=>{
-    if(grounded.current||specialJumpActive.current||phase===3||attackCooldown.current>0||motion.current.specialMove==="jumpKick")return;
+    if(grounded.current||specialJumpActive.current||phase===3||phase===11||attackCooldown.current>0||motion.current.specialMove==="jumpKick")return;
     attackCooldown.current=0.44;
     motion.current.attackTime=0.45;
     motion.current.attackStyle=null;
@@ -1677,7 +1885,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     jumpKickHitIds.current.clear();
   };
 
-  const doSuperPunch=()=>{if(!player.current||phase===3||!grounded.current||superPunchCombo.current!==null||motion.current.grabTime>0||objectAction.current!==null||!spendEnergy(100))return;pipeCombo.current=null;motion.current.crouch=false;superPunchCombo.current={elapsed:0,hitMask:0,duration:2.1};motion.current.specialMove="superPunch";motion.current.superPunchStep=0;motion.current.actionProgress=0;motion.current.attackTime=2.1;motion.current.attackStyle=null;motion.current.attackProgress=0;motion.current.moving=false;attackCooldown.current=2.15;};
+  const doSuperPunch=()=>{if(!player.current||phase===3||phase===11||!grounded.current||superPunchCombo.current!==null||motion.current.grabTime>0||objectAction.current!==null||!spendEnergy(100))return;pipeCombo.current=null;motion.current.crouch=false;superPunchCombo.current={elapsed:0,hitMask:0,duration:2.1};motion.current.specialMove="superPunch";motion.current.superPunchStep=0;motion.current.actionProgress=0;motion.current.attackTime=2.1;motion.current.attackStyle=null;motion.current.attackProgress=0;motion.current.moving=false;attackCooldown.current=2.15;};
   const doAttack=()=>{
     if(attackCooldown.current>0)return;
     if(!grounded.current&&!specialJumpActive.current&&!isTpsStage){
@@ -1752,6 +1960,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             if(!isBlockedByForestLog(targetPos.x,targetPos.z,motion.current.jumpHeight)){
               player.current.position.x=targetPos.x;
               player.current.position.z=targetPos.z;
+            }
+          }else if(phase===11){
+            const lx=px+(ldx/ldist)*lunge;
+            const lz=player.current.position.z+(ldz/ldist)*lunge;
+            if(isPhase11Walkable(lx,lz,openedCorridorDoors.current)){
+              player.current.position.x=lx;
+              player.current.position.z=lz;
             }
           }else{
             const lx=THREE.MathUtils.clamp(px+(ldx/ldist)*lunge,-5.95,5.95);
@@ -1885,6 +2100,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
               player.current.position.x=targetPos.x;
               player.current.position.z=targetPos.z;
             }
+          }else if(phase===11){
+            const lx=px+(dx/dist)*lunge;
+            const lz=pz+(dz/dist)*lunge;
+            if(isPhase11Walkable(lx,lz,openedCorridorDoors.current)){
+              player.current.position.x=lx;
+              player.current.position.z=lz;
+            }
           }else{
             const lx=THREE.MathUtils.clamp(px+(dx/dist)*lunge,-5.95,5.95);
             const lz=THREE.MathUtils.clamp(pz+(dz/dist)*lunge,-38.2,29.1);
@@ -1915,8 +2137,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     grounded.current=false;
     jumpKickHitIds.current.clear();
     if(isTpsStage&&player.current){
-      const keyH=Number(keys.current.has("d"))-Number(keys.current.has("a"));
-      const keyD=Number(keys.current.has("s")||keys.current.has("arrowdown"))-Number(keys.current.has("w")||keys.current.has("arrowup"));
+      const boundKeysSet=new Set(Object.values(keyBindings).map(normalizeKey));
+      const keyH=Number(keys.current.has(keyBindings.moveRight))-Number(keys.current.has(keyBindings.moveLeft));
+      const keyD=Number(keys.current.has(keyBindings.moveDown)||(!boundKeysSet.has("arrowdown")&&keys.current.has("arrowdown")))-Number(keys.current.has(keyBindings.moveUp)||(!boundKeysSet.has("arrowup")&&keys.current.has("arrowup")));
       const dx=THREE.MathUtils.clamp(controls.current.horizontal+keyH,-1,1);
       const dz=THREE.MathUtils.clamp(controls.current.depth+keyD,-1,1);
       const locked=getLockedPhase3Enemy();
@@ -1963,6 +2186,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
               if(!isBlockedByForestLog(targetPos.x,targetPos.z,motion.current.jumpHeight)){
                 player.current.position.x=targetPos.x;
                 player.current.position.z=targetPos.z;
+              }
+            }else if(phase===11){
+              const lx=player.current.position.x+(dx/dist)*lunge;
+              const lz=player.current.position.z+(dz/dist)*lunge;
+              if(isPhase11Walkable(lx,lz,openedCorridorDoors.current)){
+                player.current.position.x=lx;
+                player.current.position.z=lz;
               }
             }else{
               const lx=THREE.MathUtils.clamp(player.current.position.x+(dx/dist)*lunge,-5.95,5.95);
@@ -2023,8 +2253,33 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   };
 
   useEffect(()=>{
-    const down=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();keys.current.add(k);if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k)||(k==="tab"&&isTpsStage))e.preventDefault();if((k==="z"||k==="tab")&&isTpsStage&&!e.repeat)togglePhase3LockOn();if(k==="q"&&isTpsStage&&!e.repeat)cyclePhase3LockOn();if(k==="k"){if(isTpsStage)doPhase3Melee();else doGrab();}if(k===" "||k==="l")doJump();if(k==="c")doSlide();if(k==="f")doHeadKick();if(k==="b")doSuperJump();if(k==="n")doEscorrao();if((k==="s"||k==="arrowdown")&&!e.repeat&&phase===1)doPickup(true);if(k==="e"){if(phase===2&&player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<2.6&&!secretGardenOpen.current){secretGardenOpen.current=true;secretCabinetHintVisible.current=false;setShowSecretCabinetHint(false);setHallPropsVersion(v=>v+1);}else doPickup();}if(k==="g")doPickup();if(k==="v"&&isTpsStage){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}if(k==="r"&&isTpsStage&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}};
-    const up=(e:KeyboardEvent)=>keys.current.delete(e.key.toLowerCase());
+    if(paused){
+      keys.current.clear();
+    }
+  },[paused]);
+
+  useEffect(()=>{
+    const boundKeysSet=new Set(Object.values(keyBindings).map(normalizeKey));
+    const down=(e:KeyboardEvent)=>{
+      if(paused)return;
+      const k=normalizeKey(e.key);
+      keys.current.add(k);
+      if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k)||(k==="tab"&&isTpsStage))e.preventDefault();
+      if((k===keyBindings.lockOn||(k==="tab"&&!boundKeysSet.has("tab")))&&isTpsStage&&!e.repeat)togglePhase3LockOn();
+      if(k===keyBindings.cycleLock&&isTpsStage&&!e.repeat)cyclePhase3LockOn();
+      if(k===keyBindings.grab){if(isTpsStage)doPhase3Melee();else doGrab();}
+      if(k===keyBindings.jump||(k==="l"&&!boundKeysSet.has("l")))doJump();
+      if(k===keyBindings.slide)doSlide();
+      if(k===keyBindings.headKick)doHeadKick();
+      if(k===keyBindings.superJump)doSuperJump();
+      if(k===keyBindings.escorrao)doEscorrao();
+      if((k===keyBindings.moveDown||(k==="arrowdown"&&!boundKeysSet.has("arrowdown")))&&!e.repeat&&phase===1)doPickup(true);
+      if(k===keyBindings.pickup){if(phase===2&&player.current&&Math.hypot(player.current.position.x+16.0,player.current.position.z-13.0)<2.6&&!secretGardenOpen.current){secretGardenOpen.current=true;secretCabinetHintVisible.current=false;setShowSecretCabinetHint(false);setHallPropsVersion(v=>v+1);}else doPickup();}
+      if(k==="g"&&!boundKeysSet.has("g"))doPickup();
+      if(k===keyBindings.switchWeapon&&isTpsStage){const next=equipped==="shotgun"?"sickle":"shotgun";setEquipped(next);motion.current.weapon=next;}
+      if(k===keyBindings.reload&&isTpsStage&&tpsReloadTimer.current<=0&&tpsAmmo.current<TPS_MAG_SIZE){tpsReloadTimer.current=1.05;}
+    };
+    const up=(e:KeyboardEvent)=>keys.current.delete(normalizeKey(e.key));
     window.addEventListener("keydown",down);window.addEventListener("keyup",up);return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
   });
 
@@ -2065,7 +2320,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     const escorraoBtn=c.escorrao||!!q.escorrao;
     const superPunchBtn=c.superPunch||!!q.superPunch;
     q.attack=false;q.grab=false;q.jump=false;q.crouch=false;q.pickup=false;q.slide=false;q.superJump=false;q.escorrao=false;q.headKick=false;q.superPunch=false;
-    const attackHeld=attackBtn||keys.current.has("j");
+    const attackHeld=attackBtn||keys.current.has(keyBindings.attack);
     if(!objectAction.current&&!superPunchCombo.current){
       if(superPunchBtn&&!prior.superPunch)doSuperPunch();
       if(!superPunchCombo.current){if(attackHeld&&!prior.attack){if(heldThrowable.current!==null)doPickup();else doAttack();}
@@ -2132,7 +2387,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         tpsAimRef.current.yawDelta=0;
         tpsAimRef.current.pitchDelta=0;
       }else{
-        const arrowYaw=(Number(keys.current.has("arrowleft"))-Number(keys.current.has("arrowright")))*1.85*dt;
+        const boundKeysSetYaw=new Set(Object.values(keyBindings).map(normalizeKey));
+        const arrowYaw=(Number(!boundKeysSetYaw.has("arrowleft")&&keys.current.has("arrowleft"))-Number(!boundKeysSetYaw.has("arrowright")&&keys.current.has("arrowright")))*1.85*dt;
         tpsYaw.current+=tpsAimRef.current.yawDelta+arrowYaw;
         tpsPitch.current=THREE.MathUtils.clamp(tpsPitch.current+tpsAimRef.current.pitchDelta,-0.45,0.42);
         tpsAimRef.current.yawDelta=0;
@@ -2142,15 +2398,74 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       motion.current.shotgunAimYaw=0;
     }
 
+    if(!isTpsStage&&pendingGroundClickRef.current&&player.current){
+      const pendingClick=pendingGroundClickRef.current;
+      pendingGroundClickRef.current=null;
+      const isSloped=phase===1||phase===6||phase===7;
+      if(isSloped){
+        clickPlane.normal.set(0,Math.cos(CEMETERY_SLOPE_RAD),Math.sin(CEMETERY_SLOPE_RAD));
+        clickPlane.constant=0;
+      }else{
+        clickPlane.normal.set(0,1,0);
+        clickPlane.constant=phase===2&&player.current.position.y>=2.5?-3.5:0;
+      }
+      clickVec2.set(pendingClick.ndcX,pendingClick.ndcY);
+      clickRaycaster.setFromCamera(clickVec2,camera);
+      if(clickRaycaster.ray.intersectPlane(clickPlane,clickHitVec)){
+        let tx=clickHitVec.x, tz=clickHitVec.z;
+        if(phase===10){
+          tx=THREE.MathUtils.clamp(tx,-MAZE_ROOM_HALF_X,MAZE_ROOM_HALF_X);
+          tz=THREE.MathUtils.clamp(tz,MAZE_ROOM_MIN_Z,MAZE_ROOM_MAX_Z);
+        }else if(phase===1||phase===5||phase===6||phase===7||phase===8){
+          const depthLimit=phase===1||phase===6?5.35:phase===7?8.2:6.8;
+          tx=THREE.MathUtils.clamp(tx,phase===7?-21.5:phase===1?-23.35:-32.0,phase===7?21.5:65.0);
+          tz=THREE.MathUtils.clamp(tz,-depthLimit,depthLimit);
+        }else if(phase===4){
+          tx=THREE.MathUtils.clamp(tx,-5.35,5.35);
+          tz=THREE.MathUtils.clamp(tz,-19.0,19.0);
+        }else{
+          tx=THREE.MathUtils.clamp(tx,secretGardenOpen.current?-46.5:-15.1,15.1);
+          tz=THREE.MathUtils.clamp(tz,-17.25,28.4);
+        }
+        clickMoveTargetRef.current={x:tx,z:tz};
+      }
+    }
+
+    const boundKeysSetMove=new Set(Object.values(keyBindings).map(normalizeKey));
     const keyH=isTpsStage
-      ? Number(keys.current.has("d"))-Number(keys.current.has("a"))
-      : Number(keys.current.has("d")||keys.current.has("arrowright"))-Number(keys.current.has("a")||keys.current.has("arrowleft"));
-    const keyD=Number(keys.current.has("s")||keys.current.has("arrowdown"))-Number(keys.current.has("w")||keys.current.has("arrowup"));
-    const dx=THREE.MathUtils.clamp(c.horizontal+keyH,-1,1),dz=THREE.MathUtils.clamp(c.depth+keyD,-1,1);
+      ? Number(keys.current.has(keyBindings.moveRight))-Number(keys.current.has(keyBindings.moveLeft))
+      : Number(keys.current.has(keyBindings.moveRight)||(!boundKeysSetMove.has("arrowright")&&keys.current.has("arrowright")))-Number(keys.current.has(keyBindings.moveLeft)||(!boundKeysSetMove.has("arrowleft")&&keys.current.has("arrowleft")));
+    const keyD=Number(keys.current.has(keyBindings.moveDown)||(!boundKeysSetMove.has("arrowdown")&&keys.current.has("arrowdown")))-Number(keys.current.has(keyBindings.moveUp)||(!boundKeysSetMove.has("arrowup")&&keys.current.has("arrowup")));
+    let dx=THREE.MathUtils.clamp(c.horizontal+keyH,-1,1),dz=THREE.MathUtils.clamp(c.depth+keyD,-1,1);
+    const manualInputActive=Math.abs(dx)>0.08||Math.abs(dz)>0.08;
+    if(manualInputActive){
+      clickMoveTargetRef.current=null;
+    }else if(!isTpsStage&&clickMoveTargetRef.current&&player.current){
+      const cdx=clickMoveTargetRef.current.x-player.current.position.x;
+      const cdz=clickMoveTargetRef.current.z-player.current.position.z;
+      const cdist=Math.hypot(cdx,cdz);
+      if(cdist<=0.22){
+        clickMoveTargetRef.current=null;
+      }else{
+        dx=cdx/cdist;
+        dz=cdz/cdist;
+      }
+    }
+    if(clickMoveMarkerRef.current){
+      if(!isTpsStage&&clickMoveTargetRef.current){
+        const mk=clickMoveTargetRef.current;
+        clickMoveMarkerRef.current.visible=true;
+        clickMoveMarkerRef.current.position.set(mk.x,groundYAt(mk.z)+0.038,mk.z);
+        const mkScale=0.88+Math.sin(performance.now()*0.012)*0.16;
+        clickMoveMarkerRef.current.scale.set(mkScale,mkScale,1);
+      }else{
+        clickMoveMarkerRef.current.visible=false;
+      }
+    }
     const objectActionActive=objectAction.current!==null||superPunchCombo.current!==null;
     const escorraoSliding=motion.current.specialMove==="escorrao"&&(motion.current.slideTime??0)>0;
     const groundSliding=motion.current.specialMove==="slide"&&(motion.current.slideTime??0)>0;
-    const crouching=grounded.current&&(c.crouch||keys.current.has("x")||keys.current.has("control"))&&!escorraoSliding&&!groundSliding&&(motion.current.slideTime??0)<=0&&motion.current.grabTime<=0&&!objectActionActive&&motion.current.specialMove!=="headKick";
+    const crouching=grounded.current&&(c.crouch||keys.current.has(keyBindings.crouch)||(!boundKeysSetMove.has("control")&&keys.current.has("control")))&&!escorraoSliding&&!groundSliding&&(motion.current.slideTime??0)<=0&&motion.current.grabTime<=0&&!objectActionActive&&motion.current.specialMove!=="headKick";
     motion.current.crouch=crouching;
     const moving=Math.abs(dx)+Math.abs(dz)>0.08&&!objectActionActive&&!groundSliding;motion.current.moving=moving;
     const airSuperLeap=specialJumpActive.current&&!grounded.current&&!objectActionActive;
@@ -2186,6 +2501,25 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             player.current.position.x=tryZ.x;
             player.current.position.z=tryZ.z;
           }
+        }else if(phase===11){
+          for(const door of CORRIDOR_DOORS){
+            if(Math.hypot(px-door.side*6.5,pz-door.z)<2.95){
+              openedCorridorDoors.current.add(door.id);
+            }
+          }
+          if(isPhase11Walkable(nextX,pz,openedCorridorDoors.current)){
+            player.current.position.x=nextX;
+          }else if(Math.abs(nextX)>5.85){
+            const nearDoor=CORRIDOR_DOORS.find(d=>openedCorridorDoors.current.has(d.id)&&d.side===Math.sign(nextX)&&Math.abs(pz-d.z)<1.2);
+            if(nearDoor&&Math.abs(pz-nearDoor.z)>0.18){
+              const nudgeZ=pz+Math.sign(nearDoor.z-pz)*Math.min(Math.abs(nearDoor.z-pz),speed*0.65*dt);
+              if(isPhase11Walkable(px,nudgeZ,openedCorridorDoors.current))player.current.position.z=nudgeZ;
+            }
+          }
+          const rx=player.current.position.x;
+          if(isPhase11Walkable(rx,nextZ,openedCorridorDoors.current)){
+            player.current.position.z=nextZ;
+          }
         }else{
           const cx=THREE.MathUtils.clamp(nextX,-5.95,5.95);
           const cz=THREE.MathUtils.clamp(nextZ,-38.2,29.1);
@@ -2198,10 +2532,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const airScale=airSuperLeap?0.45:escorraoSliding?0.25:groundSliding?0:crouching?0.38:1;
         const spSlideVel=superPunchSliding?3.6+1.8*Math.sin((motion.current.attackProgress??0)*Math.PI):0;
         const stepX=(moving?v.x*4.25*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.x*dt:0)+(escorraoSliding?escorraoVel.current.x*dt:0)+(groundSliding?slideVel.current.x*dt:0)+(superPunchSliding?attackDirection.current.x*spSlideVel*dt:0);
-        const depthSpeed=phase===1||phase===6||phase===7||phase===8?4.4:phase===2?4.25:2.1;
+        const depthSpeed=phase===1||phase===5||phase===6||phase===7||phase===8?4.4:phase===10?4.35:phase===2?4.25:2.1;
         const stepZ=(moving?v.z*depthSpeed*airScale*dt:0)+(airSuperLeap?specialJumpVel.current.z*dt:0)+(escorraoSliding?escorraoVel.current.z*dt:0)+(groundSliding?slideVel.current.z*dt:0)+(superPunchSliding?attackDirection.current.z*spSlideVel*dt:0);
-        if(phase===1||phase===5||phase===6||phase===7||phase===8){
-          const depthLimit=phase===5?5.45:phase===1||phase===6?5.35:phase===7?8.2:phase===8?6.8:1.35;
+        if(phase===10){
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+stepX,-MAZE_ROOM_HALF_X,MAZE_ROOM_HALF_X);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+stepZ,MAZE_ROOM_MIN_Z,MAZE_ROOM_MAX_Z);
+        }else if(phase===1||phase===5||phase===6||phase===7||phase===8){
+          const depthLimit=phase===1||phase===6?5.35:phase===7?8.2:phase===5||phase===8?6.8:1.35;
           const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
           const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:phase===1?-23.35:-32.0;
           const attemptedX=player.current.position.x+stepX;
@@ -2253,7 +2590,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }
         if(moving){
           if(Math.abs(dx)>0.05)facing.current=dx>0?1:-1;
-          if(phase===1||phase===5||phase===6){
+          if(phase===1||phase===6){
             attackDirection.current={x:facing.current,z:0};
             player.current.rotation.y=facing.current>0?-Math.PI/2:Math.PI/2;
           }else{
@@ -2419,7 +2756,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       spawnWave(6,34.0,[{side:"right",z:-2.0,kind:"brute"},{side:"left",z:2.4,kind:"crawler"}]);
       spawnWave(7,44.0,[{side:"right",z:-2.4,kind:"spitter"},{side:"left",z:2.2,kind:"brute"}]);
       spawnWave(8,52.0,[{side:"right",z:2.1,kind:"brute"},{side:"right",z:-2.5,kind:"spitter"},{side:"left",z:-1.9,kind:"spitter"}]);
-    }else if(phase===3&&rickVisibleSent.current){
+    }else if((phase===3||phase===11)&&rickVisibleSent.current){
       if(phase3SpawnDelay.current>0){
         phase3SpawnDelay.current=Math.max(0,phase3SpawnDelay.current-Math.min(dt,0.1));
       }else if(monstersReady){
@@ -2432,13 +2769,15 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           setEnemyVersion(v=>v+1);
         }
         for(const door of CORRIDOR_DOORS){
-          const spawnX=door.side*7.15;
-          if(pz<=door.triggerZ&&!triggeredCorridorWaves.current.has(door.id)&&Math.hypot(spawnX-px,door.z-pz)>=4.2){
+          const spawnX=phase===11?door.side*8.0:door.side*7.15;
+          const spawnZ=phase===11?door.z-0.35:door.z;
+          const triggerReached=pz<=door.triggerZ||(phase===11&&Math.hypot(px-door.side*6.5,pz-door.z)<4.2);
+          if(triggerReached&&!triggeredCorridorWaves.current.has(door.id)&&(phase===11||Math.hypot(spawnX-px,spawnZ-pz)>=4.2)){
             triggeredCorridorWaves.current.add(door.id);
             openedCorridorDoors.current.add(door.id);
-            enemies.current.push(makeEnemy(nextEnemyId.current++,spawnX,door.z,door.spawnKind,door.id*0.8,true));
+            enemies.current.push(makeEnemy(nextEnemyId.current++,spawnX,spawnZ,door.spawnKind,door.id*0.8,true));
             if(door.secondaryKind){
-              enemies.current.push(makeEnemy(nextEnemyId.current++,door.side*7.8,door.z-0.45,door.secondaryKind,door.id*1.3,true));
+              enemies.current.push(makeEnemy(nextEnemyId.current++,door.side*(phase===11?8.4:7.8),door.z-0.65,door.secondaryKind,door.id*1.3,true));
             }
             setEnemyVersion(v=>v+1);
           }
@@ -2836,22 +3175,55 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             e.z+=Math.sign(pz-e.z)*Math.min(Math.abs(pz-e.z),1.65*dt);
             group.rotation.y=THREE.MathUtils.damp(group.rotation.y,px>=e.x?0.82:-0.82,6,dt);
           }
-        }else if(phase===3||phase===9){
+        }else if(phase===3||phase===9||phase===11){
           const dxPlayer=px-e.x,dzPlayer=pz-e.z;
           const distPlayer=Math.hypot(dxPlayer,dzPlayer);
           if(!e.activated&&distPlayer<28)e.activated=true;
           if(e.activated){
-            const centerOffset=phase===9?e.x-getForestTrailCenterX(e.z):e.x;
-            const edgeThreshold=phase===9?FOREST_TRAIL_HALF_WIDTH-0.35:5.85;
-            if(Math.abs(centerOffset)>edgeThreshold){
-              e.x-=Math.sign(centerOffset)*2.1*dt;
-            }else if(distPlayer>1.55){
-              const spd=e.kind==="crawler"?2.15:e.kind==="brute"?1.45:1.65;
-              const step=Math.min(distPlayer-1.55,spd*dt);
-              e.x+=(dxPlayer/distPlayer)*step;
-              e.z+=(dzPlayer/distPlayer)*step;
+            if(phase===11){
+              const enemyRoom=getCorridorRoomAt(e.x,e.z);
+              const playerRoom=getCorridorRoomAt(px,pz);
+              let navX=dxPlayer, navZ=dzPlayer;
+              if(enemyRoom&&(!playerRoom||playerRoom.id!==enemyRoom.id)){
+                const wpX=enemyRoom.side*5.5, wpZ=enemyRoom.z;
+                if(Math.abs(e.z-wpZ)>0.38&&Math.abs(e.x)>6.25){
+                  navX=enemyRoom.side*7.35-e.x;
+                  navZ=wpZ-e.z;
+                }else{
+                  navX=wpX-e.x;
+                  navZ=wpZ-e.z;
+                }
+              }else if(!enemyRoom&&playerRoom&&openedCorridorDoors.current.has(playerRoom.id)){
+                const wpX=playerRoom.side*7.35, wpZ=playerRoom.z;
+                if(Math.abs(e.z-wpZ)>0.42&&Math.abs(e.x)<6.25){
+                  navX=playerRoom.side*5.5-e.x;
+                  navZ=wpZ-e.z;
+                }else{
+                  navX=wpX-e.x;
+                  navZ=wpZ-e.z;
+                }
+              }
+              const navDist=Math.hypot(navX,navZ);
+              if(distPlayer>1.55&&navDist>0.05){
+                const spd=e.kind==="crawler"?2.15:e.kind==="brute"?1.45:1.65;
+                const step=Math.min(distPlayer-1.55,spd*dt);
+                e.x+=(navX/navDist)*step;
+                e.z+=(navZ/navDist)*step;
+              }
+              group.rotation.y=THREE.MathUtils.damp(group.rotation.y,Math.atan2(dxPlayer,dzPlayer),6,dt);
+            }else{
+              const centerOffset=phase===9?e.x-getForestTrailCenterX(e.z):e.x;
+              const edgeThreshold=phase===9?FOREST_TRAIL_HALF_WIDTH-0.35:5.85;
+              if(Math.abs(centerOffset)>edgeThreshold){
+                e.x-=Math.sign(centerOffset)*2.1*dt;
+              }else if(distPlayer>1.55){
+                const spd=e.kind==="crawler"?2.15:e.kind==="brute"?1.45:1.65;
+                const step=Math.min(distPlayer-1.55,spd*dt);
+                e.x+=(dxPlayer/distPlayer)*step;
+                e.z+=(dzPlayer/distPlayer)*step;
+              }
+              group.rotation.y=THREE.MathUtils.damp(group.rotation.y,Math.atan2(dxPlayer,dzPlayer),6,dt);
             }
-            group.rotation.y=THREE.MathUtils.damp(group.rotation.y,Math.atan2(dxPlayer,dzPlayer),6,dt);
           }
         }else if((phase===7||phase===8)&&e.boss){
           const dxPlayer=px-e.x,dzPlayer=pz-e.z;
@@ -2934,8 +3306,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const logLift=phase===9?getForestEnemyLogLift(e.x,e.z):0;
         group.position.y=groundYAt(e.z)+logLift+(e.dashTimer>0?0:e.kind==="crawler"?Math.abs(Math.sin(e.animation))*0.035:Math.sin(e.animation*2)*0.025);
       }
-      // Spitters guard the mansion entrance in Phase 1, fire down the hallway/trail in Phases 3 and 9, and the Bosses spit slime balls in Phases 7 and 8.
-      if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||(phase===3&&e.kind==="spitter"&&Math.abs(e.x)<6.1)||(phase===9&&e.kind==="spitter"&&Math.abs(e.x-getForestTrailCenterX(e.z))<FOREST_TRAIL_HALF_WIDTH+1.2)||((phase===7||phase===8)&&e.boss&&e.spinTimer<=0&&e.dashTimer<=0))&&e.activated&&e.spitCooldown<=0){
+      // Spitters guard the mansion entrance in Phase 1, fire down the hallway/trail in Phases 3, 9 and 11, and the Bosses spit slime balls in Phases 7 and 8.
+      if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||((phase===3||phase===11)&&e.kind==="spitter"&&(Math.abs(e.x)<6.1||phase===11))||(phase===9&&e.kind==="spitter"&&Math.abs(e.x-getForestTrailCenterX(e.z))<FOREST_TRAIL_HALF_WIDTH+1.2)||(phase===10&&e.kind==="spitter")||((phase===7||phase===8)&&e.boss&&e.spinTimer<=0&&e.dashTimer<=0))&&e.activated&&e.spitCooldown<=0){
         const dx=px-e.x,dz=pz-e.z,distance=Math.hypot(dx,dz);
         const minDist=phase===7||phase===8?2.4:3.2;
         const maxDist=phase===7?36:phase===8?18:14.5;
@@ -2959,7 +3331,23 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           setEnemyVersion(v=>v+1);
         }
       }
-      if(phase===3){
+      if(phase===10){
+        e.x=THREE.MathUtils.clamp(e.x,-MAZE_ROOM_HALF_X+0.3,MAZE_ROOM_HALF_X-0.3);
+        e.z=THREE.MathUtils.clamp(e.z,MAZE_ROOM_MIN_Z+0.3,MAZE_ROOM_MAX_Z-0.2);
+      }else if(phase===11){
+        const eRoom=getCorridorRoomAt(e.x,e.z);
+        if(eRoom&&openedCorridorDoors.current.has(eRoom.id)){
+          e.x=eRoom.side>0?THREE.MathUtils.clamp(e.x,5.5,9.2):THREE.MathUtils.clamp(e.x,-9.2,-5.5);
+          if(Math.abs(e.x)<=7.05&&Math.abs(e.x)>=5.95){
+            e.z=THREE.MathUtils.clamp(e.z,eRoom.z-0.5,eRoom.z+0.5);
+          }else{
+            e.z=THREE.MathUtils.clamp(e.z,eRoom.z-1.45,eRoom.z+1.45);
+          }
+        }else{
+          e.x=THREE.MathUtils.clamp(e.x,-5.95,5.95);
+          e.z=THREE.MathUtils.clamp(e.z,-38.0,28.5);
+        }
+      }else if(phase===3){
         // Allow enemies inside open bedrooms (|x| up to 8.1) to step through doorways into the doubled corridor
         if(Math.abs(e.x)>6.05){
           e.x=THREE.MathUtils.clamp(e.x,-8.1,8.1);
@@ -2972,7 +3360,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const trailCx=getForestTrailCenterX(e.z);
         e.x=THREE.MathUtils.clamp(e.x,trailCx-7.5,trailCx+7.5);
       }else if(phase===1||phase===5||phase===6||phase===7||phase===8){
-        const enemyDepthLimit=phase===5?5.45:phase===1||phase===6?5.35:phase===7?8.2:phase===8?6.8:1.35;
+        const enemyDepthLimit=phase===1||phase===6?5.35:phase===7?8.2:phase===5||phase===8?6.8:1.35;
         const minEnemyX=phase===7?-21.5:phase===1?-45.0:-32.0;
         const maxEnemyX=phase===7?21.5:phase===1?82.0:65.0;
         e.x=THREE.MathUtils.clamp(e.x,minEnemyX,maxEnemyX);e.z=THREE.MathUtils.clamp(e.z,-enemyDepthLimit,enemyDepthLimit);
@@ -2999,11 +3387,16 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
               player.current.position.x=pushed.x;
               player.current.position.z=pushed.z;
             }
+          }else if(phase===11){
+            const pnx=player.current.position.x+pushX/pushLength*0.48;
+            const pnz=player.current.position.z+pushZ/pushLength*0.48;
+            if(isPhase11Walkable(pnx,player.current.position.z,openedCorridorDoors.current))player.current.position.x=pnx;
+            if(isPhase11Walkable(player.current.position.x,pnz,openedCorridorDoors.current))player.current.position.z=pnz;
           }else{
-            const minX=phase===3?-5.95:phase===1||phase===5||phase===6||phase===8?-32.0:phase===7?-21.5:phase===2?-15.1:-15.5;
-            const maxX=phase===3?5.95:phase===1||phase===5||phase===6||phase===8?65.0:phase===7?21.5:phase===2?15.1:15.5;
-            const minZ=phase===3?-38.2:phase===2||phase===4?-19.5:phase===7?-8.2:phase===8?-6.8:-5.35;
-            const maxZ=phase===3?29.1:phase===2||phase===4?25.5:phase===7?8.2:phase===8?6.8:5.35;
+            const minX=phase===10?-MAZE_ROOM_HALF_X:phase===3?-5.95:phase===1||phase===5||phase===6||phase===8?-32.0:phase===7?-21.5:phase===2?-15.1:-15.5;
+            const maxX=phase===10?MAZE_ROOM_HALF_X:phase===3?5.95:phase===1||phase===5||phase===6||phase===8?65.0:phase===7?21.5:phase===2?15.1:15.5;
+            const minZ=phase===10?MAZE_ROOM_MIN_Z:phase===3?-38.2:phase===2||phase===4?-19.5:phase===7?-8.2:phase===5||phase===8?-6.8:-5.35;
+            const maxZ=phase===10?MAZE_ROOM_MAX_Z:phase===3?29.1:phase===2||phase===4?25.5:phase===7?8.2:phase===5||phase===8?6.8:5.35;
             player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+pushX/pushLength*0.48,minX,maxX);
             player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,minZ,maxZ);
           }
@@ -3073,6 +3466,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         if(phase===3){
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.6,-5.95,5.95);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.6,-38.2,29.1);
+        }else if(phase===11){
+          const snx=player.current.position.x+hitX/hitLength*0.6;
+          const snz=player.current.position.z+hitZ/hitLength*0.6;
+          if(isPhase11Walkable(snx,player.current.position.z,openedCorridorDoors.current))player.current.position.x=snx;
+          if(isPhase11Walkable(player.current.position.x,snz,openedCorridorDoors.current))player.current.position.z=snz;
         }else if(phase===9){
           const pushed=clampToForestTrail(player.current.position.x+hitX/hitLength*0.6,player.current.position.z+hitZ/hitLength*0.6);
           if(!isBlockedByForestLog(pushed.x,pushed.z,motion.current.jumpHeight)){
@@ -3082,11 +3480,14 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }else if(phase===7){
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.85,-21.5,21.5);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.85,-8.2,8.2);
-        }else if(phase===8){
+        }else if(phase===10){
+          player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.7,-MAZE_ROOM_HALF_X,MAZE_ROOM_HALF_X);
+          player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.7,MAZE_ROOM_MIN_Z,MAZE_ROOM_MAX_Z);
+        }else if(phase===5||phase===8){
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.9,-32.0,65.0);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.9,-6.8,6.8);
         }else{
-          const zLimit=phase===1||phase===6?5.35:phase===5?5.45:phase===2?25.5:1.35;
+          const zLimit=phase===1||phase===6?5.35:phase===2?25.5:1.35;
           player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+hitX/hitLength*0.9,-25.5,63.8);
           player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+hitZ/hitLength*0.9,-zLimit,zLimit);
         }
@@ -3195,6 +3596,17 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(!phase3ClearedSent.current&&player.current.position.z<=-37.1&&Math.abs(player.current.position.x)<=2.2){
         phase3ClearedSent.current=true;enterPhase4();
       }
+    }else if(phase===11){
+      if(Math.abs(player.current.position.x)<=5.95){
+        player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-5.95,5.95);
+        player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-38.2,29.1);
+      }
+      player.current.position.y=0;
+      player.current.visible=true;
+      if(!phase3ClearedSent.current&&player.current.position.z<=-37.1&&Math.abs(player.current.position.x)<=2.2){
+        phase3ClearedSent.current=true;
+        onPhase3Clear?.();
+      }
     }else if(phase===9){
       const resolved=resolveForestLogOverlap(player.current.position.x,player.current.position.z,motion.current.jumpHeight);
       player.current.position.x=resolved.x;
@@ -3205,13 +3617,78 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         phase3ClearedSent.current=true;
         onPhase3Clear?.();
       }
+    }else if(phase===10){
+      player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-MAZE_ROOM_HALF_X,MAZE_ROOM_HALF_X);
+      player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,MAZE_ROOM_MIN_Z,MAZE_ROOM_MAX_Z);
+      player.current.position.y=0;
+      player.current.visible=true;
+
+      mazeTransitionCooldownRef.current=Math.max(0,mazeTransitionCooldownRef.current-dt);
+      if(!mazeTimeUpSentRef.current&&!phase3ClearedSent.current){
+        mazeTimeRemainingRef.current=Math.max(0,mazeTimeRemainingRef.current-dt);
+        if(mazeTimeRemainingRef.current<=0){
+          mazeTimeUpSentRef.current=true;
+          onMazeTimeUp();
+        }
+      }
+
+      const currentRoom=MAZE_ROOMS[mazeRoomIdRef.current];
+      const aliveCount=enemies.current.filter(e=>e.alive).length;
+      if(!mazeRoomClearedRef.current&&monstersReady&&aliveCount===0){
+        clearedMazeRoomsRef.current.add(mazeRoomIdRef.current);
+        mazeRoomClearedRef.current=true;
+        setMazeRoomCleared(true);
+      }
+
+      const secLeft=Math.ceil(mazeTimeRemainingRef.current);
+      const rpxNow=player.current.position.x, rpzNow=player.current.position.z;
+      const visitedCount=visitedMazeRoomsRef.current.size;
+      const clearedCount=clearedMazeRoomsRef.current.size;
+      const prevHud=lastMazeHudRef.current;
+      const movedForMap=!prevHud||Math.hypot(rpxNow-prevHud.px,rpzNow-prevHud.pz)>0.28;
+      if(!prevHud||prevHud.sec!==secLeft||prevHud.room!==mazeRoomIdRef.current||prevHud.alive!==aliveCount||prevHud.cleared!==mazeRoomClearedRef.current||prevHud.visitedCount!==visitedCount||prevHud.clearedCount!==clearedCount||movedForMap){
+        lastMazeHudRef.current={sec:secLeft,room:mazeRoomIdRef.current,alive:aliveCount,cleared:mazeRoomClearedRef.current,visitedCount,clearedCount,px:rpxNow,pz:rpzNow};
+        onMazeHudUpdate({
+          roomId:mazeRoomIdRef.current,
+          timeRemaining:secLeft,
+          roomName:currentRoom.name,
+          floorLabel:currentRoom.floorLabel,
+          enemiesAlive:aliveCount,
+          roomCleared:mazeRoomClearedRef.current,
+          visitedRooms:Array.from(visitedMazeRoomsRef.current),
+          clearedRooms:Array.from(clearedMazeRoomsRef.current),
+          playerPos:{x:rpxNow,z:rpzNow},
+          exits:currentRoom.portals.map(p=>({label:p.label,type:p.type,isExit:p.targetRoom==="EXIT"})),
+        });
+      }
+
+      if(mazeRoomClearedRef.current&&mazeTransitionCooldownRef.current<=0&&!phase3ClearedSent.current&&!mazeTimeUpSentRef.current){
+        const rpx=player.current.position.x, rpz=player.current.position.z;
+        for(const portal of currentRoom.portals){
+          let hitPortal=false;
+          if(portal.type==="door-left")hitPortal=rpx<=-7.45&&Math.abs(rpz-portal.z)<=1.55;
+          else if(portal.type==="door-right")hitPortal=rpx>=7.45&&Math.abs(rpz-portal.z)<=1.55;
+          else if(portal.type==="door-back")hitPortal=rpz<=-5.25&&Math.abs(rpx-portal.x)<=1.55;
+          else if(portal.type==="ladder-up")hitPortal=Math.hypot(rpx-portal.x,rpz-(-5.15))<=1.28;
+          else if(portal.type==="hole-down")hitPortal=Math.hypot(rpx-portal.x,rpz-portal.z)<=1.05;
+          if(hitPortal){
+            if(portal.targetRoom==="EXIT"){
+              phase3ClearedSent.current=true;
+              onPhase3Clear?.();
+            }else{
+              enterMazeRoom(portal.targetRoom,portal.spawnX,portal.spawnZ,portal.spawnFacing);
+            }
+            break;
+          }
+        }
+      }
     }else if(phase===4){
       player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,-5.35,5.35);
       player.current.position.z=THREE.MathUtils.clamp(player.current.position.z,-19.0,19.0);
       player.current.position.y=0;player.current.visible=true;
       if(monstersReady&&player.current.position.z<=-18.3&&Math.abs(player.current.position.x)<2.4&&basementKeyCollected.current&&!enemies.current.some(e=>e.boss&&e.alive))enterPhase5();
     }else{
-      const depthLimit=phase===5?5.45:phase===6?5.35:phase===8?6.8:8.2;
+      const depthLimit=phase===6?5.35:phase===5||phase===8?6.8:8.2;
       const phase6HalfW=5.4*(size.width>0?size.width/Math.max(1,size.height):16/9);
       const minProgressX=phase===6?Math.max(-32.0,camera.position.x-phase6HalfW+0.75):phase===7?-21.5:-32.0;
       player.current.position.x=THREE.MathUtils.clamp(player.current.position.x,minProgressX,phase===7?21.5:65.0);
@@ -3255,16 +3732,33 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       const fwdX=-Math.sin(tpsYaw.current), fwdZ=-Math.cos(tpsYaw.current);
       const rightX=Math.cos(tpsYaw.current), rightZ=-Math.sin(tpsYaw.current);
       const isLocked=!!activeLockedEnemy;
-      const camDist=isLocked?(ads?2.1:3.55):(ads?1.88:3.18);
-      const shoulderOffset=isLocked?(ads?0.56:0.92):(ads?0.54:0.72);
+      const playerRoom11=phase===11?getCorridorRoomAt(targetX,targetZ):null;
+      const inBedroom11=!!playerRoom11&&Math.abs(targetX)>6.05;
+      const camDist=inBedroom11?(ads?1.45:2.0):(isLocked?(ads?2.1:3.55):(ads?1.88:3.18));
+      const shoulderOffset=inBedroom11?(ads?0.36:0.44):(isLocked?(ads?0.56:0.92):(ads?0.54:0.72));
       const camHeight=(ads?1.66:isLocked?2.05:1.88)+playerHeight+motion.current.jumpHeight*0.65;
 
       const rawCamX=targetX-fwdX*camDist+rightX*shoulderOffset;
       const rawCamZ=targetZ-fwdZ*camDist+rightZ*shoulderOffset;
-      const desiredCamZ=phase===9?THREE.MathUtils.clamp(rawCamZ,-51.2,32.0):THREE.MathUtils.clamp(rawCamZ,-38.6,29.4);
+      let desiredCamZ=phase===9?THREE.MathUtils.clamp(rawCamZ,-51.2,32.0):THREE.MathUtils.clamp(rawCamZ,-38.6,29.4);
       const trailCamCenter=phase===9?getForestTrailCenterX(desiredCamZ):0;
-      const camHalfX=phase===9?FOREST_TRAIL_HALF_WIDTH+0.65:6.18;
-      const desiredCamX=THREE.MathUtils.clamp(rawCamX,trailCamCenter-camHalfX,trailCamCenter+camHalfX);
+      let desiredCamX=rawCamX;
+      if(phase===11){
+        const activeRoom=playerRoom11??getCorridorRoomAt(rawCamX,desiredCamZ);
+        if(activeRoom&&openedCorridorDoors.current.has(activeRoom.id)){
+          const minCamX=activeRoom.side<0?-9.45:-6.15;
+          const maxCamX=activeRoom.side>0?9.45:6.15;
+          desiredCamX=THREE.MathUtils.clamp(rawCamX,minCamX,maxCamX);
+          if(Math.abs(desiredCamX)>6.05){
+            desiredCamZ=THREE.MathUtils.clamp(desiredCamZ,activeRoom.z-1.62,activeRoom.z+1.62);
+          }
+        }else{
+          desiredCamX=THREE.MathUtils.clamp(rawCamX,-6.18,6.18);
+        }
+      }else{
+        const camHalfX=phase===9?FOREST_TRAIL_HALF_WIDTH+0.65:6.18;
+        desiredCamX=THREE.MathUtils.clamp(rawCamX,trailCamCenter-camHalfX,trailCamCenter+camHalfX);
+      }
       const desiredCamY=THREE.MathUtils.clamp(camHeight-Math.sin(tpsPitch.current)*(ads?0.55:0.9),0.72,4.15);
 
       perspCamRef.position.x=THREE.MathUtils.damp(perspCamRef.position.x,desiredCamX,16,dt);
@@ -3323,7 +3817,32 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       perspCamRef.up.set(0,1,0);
       perspCamRef.lookAt(lookX,lookY,lookZ);
 
-      const isPhase3=phase===3||phase===9;
+      if(phase===11&&flashlightSpotRef.current){
+        perspCamRef.getWorldDirection(flashCamDirVec).normalize();
+        const aimDist=14;
+        const aimX=perspCamRef.position.x+flashCamDirVec.x*aimDist;
+        const aimY=perspCamRef.position.y+flashCamDirVec.y*aimDist+tpsRecoil.current*0.55;
+        const aimZ=perspCamRef.position.z+flashCamDirVec.z*aimDist;
+        const flashX=targetX+fwdX*0.36+rightX*0.26;
+        const flashY=playerHeight+motion.current.jumpHeight+1.30+Math.sin(tpsPitch.current)*0.24;
+        const flashZ=targetZ+fwdZ*0.36+rightZ*0.26;
+
+        flashlightSpotRef.current.position.set(flashX,flashY,flashZ);
+        flashlightTargetObj.position.set(aimX,aimY,aimZ);
+        flashlightTargetObj.updateMatrixWorld();
+        flashlightSpotRef.current.target=flashlightTargetObj;
+        flashlightSpotRef.current.angle=THREE.MathUtils.damp(flashlightSpotRef.current.angle,ads?0.25:0.35,12,dt);
+        flashlightSpotRef.current.intensity=THREE.MathUtils.damp(flashlightSpotRef.current.intensity,ads?145:110,12,dt);
+        if(flashlightFillRef.current){
+          flashlightFillRef.current.position.set(flashX+fwdX*0.25,flashY,flashZ+fwdZ*0.25);
+        }
+        const horizAim=Math.atan2(-(aimX-flashX),-(aimZ-flashZ));
+        const aimYawDiff=Math.atan2(Math.sin(horizAim-tpsYaw.current),Math.cos(horizAim-tpsYaw.current));
+        motion.current.shotgunAimYaw=THREE.MathUtils.clamp(aimYawDiff,-0.45,0.45);
+        motion.current.shotgunAimPitch=THREE.MathUtils.clamp(tpsPitch.current+tpsRecoil.current*0.8,-0.55,0.55);
+      }
+
+      const isPhase3=phase===3||phase===9||phase===11;
       const nextHud:TpsHudState={
         ammo:tpsAmmo.current,
         maxAmmo:TPS_MAG_SIZE,
@@ -3346,6 +3865,14 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         lastTpsHud.current=nextHud;
         onTpsHudUpdate(nextHud);
       }
+    }else if(phase===10){
+      const aspect10=size.width>0?size.width/Math.max(1,size.height):16/9;
+      const followX10=aspect10<1.35?0.62:0.28;
+      const camX10=targetX*followX10;
+      const camZ10=targetZ*0.22+11.4;
+      camera.position.set(camX10,11.4+playerHeight,camZ10);
+      camera.up.set(0,1,0);
+      camera.lookAt(camX10,0.85+playerHeight,targetZ*0.22-0.85);
     }else if(phase===1||phase===5||phase===6||phase===7||phase===8){
       const aspect=size.width>0?size.width/Math.max(1,size.height):16/9;
       const zoomedHalfH=8.6/THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4);
@@ -3370,19 +3897,37 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       camera.up.set(0,1,0);
       camera.lookAt(targetX,1.7+playerHeight,targetZ-2.6);
     }
-    if(!isTpsStage&&size.width>0){const aspect=size.width/Math.max(1,size.height);const baseHalfH=(phase===1||phase===5||phase===6||phase===8)?5.4:phase===7?8.6:7.4;const halfH=zoomActive?baseHalfH/THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4):baseHalfH;const ortho=camera as THREE.OrthographicCamera;ortho.zoom=1;ortho.left=-halfH*aspect;ortho.right=halfH*aspect;ortho.top=halfH;ortho.bottom=-halfH;ortho.updateProjectionMatrix();}
+    if(!isTpsStage&&size.width>0){const aspect=size.width>0?size.width/Math.max(1,size.height):16/9;const baseHalfH=(phase===1||phase===5||phase===6||phase===8)?5.4:phase===7?8.6:phase===10?7.2:7.4;const halfH=zoomActive?baseHalfH/THREE.MathUtils.clamp(hdZoomCurrent.current,0.55,2.4):baseHalfH;const ortho=camera as THREE.OrthographicCamera;ortho.zoom=1;ortho.left=-halfH*aspect;ortho.right=halfH*aspect;ortho.top=halfH;ortho.bottom=-halfH;ortho.updateProjectionMatrix();}
   });
 
   return <group>
-    <color attach="background" args={[phase===9?"#090d0a":"#08070a"]}/>
-    <ambientLight intensity={phase===9?0.74:phase===3?0.78:0.78}/>
-    <directionalLight position={[-6,12,10]} intensity={phase===9?0.85:phase===3?0.65:1.55} castShadow={!isTpsStage&&!isMobileMode()} shadow-mapSize={isMobileMode()?[1024,1024]:[2048,2048]}/>
-    <pointLight position={[10,5,3]} intensity={0.45} color="#8d3330"/>
+    <color attach="background" args={[phase===11?"#020203":phase===9?"#090d0a":"#08070a"]}/>
+    {phase===11&&<fogExp2 attach="fog" args={["#020203",0.045]}/>}
+    <ambientLight intensity={phase===11?0.02:phase===9?0.74:0.78}/>
+    <directionalLight position={[-6,12,10]} intensity={phase===11?0:phase===9?0.85:phase===3?0.65:1.55} castShadow={!isTpsStage&&!isMobileMode()} shadow-mapSize={isMobileMode()?[1024,1024]:[2048,2048]}/>
+    <pointLight position={[10,5,3]} intensity={phase===11?0:0.45} color="#8d3330"/>
     {isTpsStage&&<>
-      <hemisphereLight args={phase===9?["#8eb49a","#182016",0.82]:["#f2cbb8","#241412",0.78]}/>
+      <hemisphereLight args={phase===11?["#181822","#040406",0.035]:phase===9?["#8eb49a","#182016",0.82]:["#f2cbb8","#241412",0.78]}/>
       {phase===3&&[20,6,-8,-22,-35].map(lz=>(
         <pointLight key={`corridor-light-${lz}`} position={[0,3.65,lz]} intensity={18} distance={24} decay={1.55} color="#ffb37e"/>
       ))}
+      {phase===11&&<>
+        <primitive object={flashlightTargetObj}/>
+        <spotLight
+          ref={flashlightSpotRef}
+          position={[0.26,1.3,25.6]}
+          color="#fff2d6"
+          intensity={110}
+          distance={38}
+          angle={0.35}
+          penumbra={0.38}
+          decay={1.25}
+          castShadow={!isMobileMode()}
+          shadow-mapSize={[1024,1024]}
+          shadow-bias={-0.0005}
+        />
+        <pointLight ref={flashlightFillRef} position={[0.26,1.3,25.4]} color="#ffe7c2" intensity={1.6} distance={2.8} decay={1.6}/>
+      </>}
       {phase===9&&FOREST_LANTERNS.filter((_,idx)=>idx%2===0).map(lan=>{
         const cx=getForestTrailCenterX(lan.z);
         const {rx}=getForestTrailFrame(lan.z);
@@ -3413,7 +3958,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         <meshBasicMaterial color="#ffd166" transparent opacity={0.42} depthWrite={false}/>
       </mesh>
     </>}
-    {phase===1?<><Exterior/><MansionEntranceArch/></>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3?<MansionCorridor3 openedDoorsRef={openedCorridorDoors}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:phase===6?<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>:phase===7?<CaveBossArena/>:phase===9?<ForestTrail9/>:<AbandonedLaboratory/>}
+    {phase===1?<><Exterior/><MansionEntranceArch/></>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3||phase===11?<MansionCorridor3 openedDoorsRef={openedCorridorDoors} darkMode={phase===11}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:phase===6?<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>:phase===7?<CaveBossArena/>:phase===9?<ForestTrail9/>:phase===10?<MansionMaze10 roomId={mazeRoomId} portalsVisible={mazeRoomCleared}/>:<AbandonedLaboratory/>}
+    <mesh ref={clickMoveMarkerRef} rotation={[-Math.PI/2,0,0]} visible={false}>
+      <ringGeometry args={[0.24,0.4,24]}/>
+      <meshBasicMaterial color="#ffd166" transparent opacity={0.85} side={THREE.DoubleSide}/>
+    </mesh>
     {phase===4&&!basementKeyCollected.current&&<group position={[4,0.7,11]}><mesh rotation={[Math.PI/2,0,0]}><torusGeometry args={[0.28,0.055,8,18]}/><meshStandardMaterial color="#d9b44e" metalness={0.72} roughness={0.25} emissive="#6d4a12" emissiveIntensity={0.55}/></mesh><mesh position={[0,-0.22,0]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[0.035,0.035,0.55,8]}/><meshStandardMaterial color="#c8a044" metalness={0.72}/></mesh><pointLight intensity={0.8} distance={3} color="#e4b84d"/></group>}
     {phase===1&&<group position={[-24,groundYAt(0,1),0]}><mesh position={[0,0.008,0]} rotation={[-Math.PI/2+CEMETERY_SLOPE_RAD,0,0]}><ringGeometry args={[0.48,0.56,32]}/><meshBasicMaterial color="#7d342d"/></mesh></group>}
     <group ref={player}>
@@ -3503,9 +4052,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   </group>;
 }
 
-export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear,onRickDeath,mouseSensitivity=1.0}:Props) {
+export default function GameView({onScore,onKill,paused,onStageChange,graphicsQuality,initialStage=1,onPhase3Clear,onRickDeath,mouseSensitivity=1.0,keyBindings=DEFAULT_KEY_BINDINGS}:Props) {
   const [rendererMode,setRendererMode]=useState<"webgpu"|"webgl"|null>(null);
-  const [worldPhase,setWorldPhase]=useState<1|2|3|4|5|6|7|8|9>(initialStage);
+  const [worldPhase,setWorldPhase]=useState<1|2|3|4|5|6|7|8|9|10|11>(initialStage);
   const [phaseLoading,setPhaseLoading]=useState(true);
   const viewportRef=useRef<HTMLDivElement>(null);
   const zoomTargetRef=useRef(1);
@@ -3519,19 +4068,22 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
     ? "high"
     : "standard";
   const hasZoomControls=worldPhase===2||worldPhase===7;
-  const isPhase3=worldPhase===3||worldPhase===9;
+  const isPhase3=worldPhase===3||worldPhase===9||worldPhase===11;
 
   const tpsAimRef=useRef<TpsAimInput>({yawDelta:0,pitchDelta:0,ads:false,reload:false,lockOnToggle:false,lockOnCycle:false});
+  const pendingGroundClickRef=useRef<{ndcX:number;ndcY:number}|null>(null);
   const lastMouseRef=useRef<{x:number;y:number}|null>(null);
   const lookTouchRef=useRef<{id:number;x:number;y:number}|null>(null);
   const [tpsHud,setTpsHud]=useState<TpsHudState>({ammo:TPS_MAG_SIZE,maxAmmo:TPS_MAG_SIZE,reloading:false,ads:false,hitMarker:"none",lockedTarget:false,lockedTargetKind:null,isFiring:false});
+  const [mazeHud,setMazeHud]=useState<MazeHudState>({roomId:"sala-entrada",timeRemaining:MAZE_TIME_LIMIT_SECONDS,roomName:"Sala de Entrada",floorLabel:"Térreo",enemiesAlive:3,roomCleared:false,visitedRooms:["sala-entrada"],clearedRooms:[],playerPos:{x:0,z:3.8},exits:[]});
   const [heldThrowableKind,setHeldThrowableKind]=useState<ThrowableKind|null>(null);
   const [showSecretCabinetHint,setShowSecretCabinetHint]=useState(false);
   const [energy,setEnergy]=useState(0);const energyRef=useRef(0);
   const [hearts,setHearts]=useState(5);const hitsTakenRef=useRef(0);const rickDeadRef=useRef(false);
   const [bossHealth,setBossHealth]=useState({health:100,max:100});
   const [bossHudVisible,setBossHudVisible]=useState(initialStage===7);
-  const handleRickHit=()=>{if(rickDeadRef.current)return;hitsTakenRef.current=Math.min(5,hitsTakenRef.current+1);setHearts(5-hitsTakenRef.current);if(hitsTakenRef.current>=5){rickDeadRef.current=true;onRickDeath();}};
+  const handleRickHit=()=>{if(rickDeadRef.current)return;hitsTakenRef.current=Math.min(5,hitsTakenRef.current+1);setHearts(5-hitsTakenRef.current);if(hitsTakenRef.current>=5){rickDeadRef.current=true;onRickDeath("Rick sofreu cinco impactos dos monstros.");}};
+  const handleMazeTimeUp=()=>{if(rickDeadRef.current)return;rickDeadRef.current=true;onRickDeath("O tempo do cronômetro acabou antes de Rick encontrar a saída do labirinto.");};
   const handleKill=()=>{energyRef.current=Math.min(100,energyRef.current+12);setEnergy(energyRef.current);onKill();};
   const spendEnergy=(amount:number)=>{if(energyRef.current<amount)return false;energyRef.current-=amount;setEnergy(energyRef.current);return true;};
 
@@ -3590,12 +4142,12 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   },[hasZoomControls]);
 
   useEffect(()=>{
-    if(!isPhase3)return;
+    if(!isPhase3||paused)return;
     const onKeyDown=(e:KeyboardEvent)=>{
-      if(e.key==="Shift")tpsAimRef.current.ads=true;
+      if(normalizeKey(e.key)===keyBindings.ads)tpsAimRef.current.ads=true;
     };
     const onKeyUp=(e:KeyboardEvent)=>{
-      if(e.key==="Shift")tpsAimRef.current.ads=false;
+      if(normalizeKey(e.key)===keyBindings.ads)tpsAimRef.current.ads=false;
     };
     window.addEventListener("keydown",onKeyDown);
     window.addEventListener("keyup",onKeyUp);
@@ -3605,19 +4157,30 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
       tpsAimRef.current.ads=false;
       lastMouseRef.current=null;
     };
-  },[isPhase3]);
+  },[isPhase3,paused,keyBindings.ads]);
 
   const joystickRef=useRef<HTMLDivElement>(null);
   const joystickInput=useRef({x:0,y:0,pointerId:-1});
   const [knob,setKnob]=useState({x:0,y:0});
   const controls=useRef<WorldControls>({horizontal:0,depth:0,attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,superJump:false,escorrao:false,headKick:false,superPunch:false});
   const queuedActions=useRef<Partial<Record<WorldActionKey,boolean>>>({});
+
+  useEffect(()=>{
+    if(!paused)return;
+    joystickInput.current={x:0,y:0,pointerId:-1};
+    setKnob({x:0,y:0});
+    controls.current={horizontal:0,depth:0,attack:false,grab:false,jump:false,crouch:false,pickup:false,slide:false,superJump:false,escorrao:false,headKick:false,superPunch:false};
+    queuedActions.current={};
+    tpsAimRef.current.ads=false;
+    lastMouseRef.current=null;
+    lookTouchRef.current=null;
+  },[paused]);
   const updateJoystick=(event:ReactPointerEvent<HTMLDivElement>)=>{const el=joystickRef.current;if(!el)return;const r=el.getBoundingClientRect();const dx=event.clientX-(r.left+r.width/2),dy=event.clientY-(r.top+r.height/2),radius=r.width*0.34,d=Math.hypot(dx,dy),scale=d>radius?radius/d:1;const x=dx*scale,y=dy*scale;joystickInput.current.x=x/radius;joystickInput.current.y=y/radius;controls.current.horizontal=x/radius;controls.current.depth=y/radius;setKnob({x,y});};
   const releaseJoystick=(event:ReactPointerEvent<HTMLDivElement>)=>{if(joystickInput.current.pointerId!==event.pointerId)return;joystickInput.current={x:0,y:0,pointerId:-1};controls.current.horizontal=0;controls.current.depth=0;setKnob({x:0,y:0});if(joystickRef.current?.hasPointerCapture(event.pointerId))joystickRef.current.releasePointerCapture(event.pointerId);};
   const setAction=(key:WorldActionKey,value:boolean)=>{controls.current[key]=value;if(value)queuedActions.current[key]=true;};
   const press=(key:WorldActionKey)=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,true);};
   const release=(key:WorldActionKey)=>(e:ReactPointerEvent<HTMLButtonElement>)=>{e.preventDefault();setAction(key,false);};
-  const handleStageChange=(stage:1|2|3|4|5|6|7|8|9)=>{
+  const handleStageChange=(stage:1|2|3|4|5|6|7|8|9|10|11)=>{
     setWorldPhase(stage);
     if(stage===2||stage===7)setHDZoom(1);
     onStageChange(stage);
@@ -3625,9 +4188,23 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
   return <div ref={viewportRef} className={`game-viewport${isPhase3?" tps-mode":""}${worldPhase===7?" cave-boss-mode":""}${worldPhase===8&&bossHudVisible?" lab-boss-mode":""}`}
     onContextMenu={e=>{if(isPhase3)e.preventDefault();}}
     onPointerDown={e=>{
-      if(!isPhase3||paused)return;
+      if(paused)return;
       const target=e.target as HTMLElement;
-      if(target.closest("button,.virtual-joystick"))return;
+      if(target.closest("button,.virtual-joystick,.maze-minimap,.maze-timer-hud,.maze-room-hud,.hud,.rick-energy-hud,.hd-zoom-controls"))return;
+      if(!isPhase3){
+        if(e.pointerType==="mouse"&&e.button===0){
+          const canvasEl=viewportRef.current?.querySelector("canvas")??viewportRef.current;
+          if(canvasEl){
+            const rect=canvasEl.getBoundingClientRect();
+            if(rect.width>0&&rect.height>0){
+              const ndcX=((e.clientX-rect.left)/rect.width)*2-1;
+              const ndcY=-((e.clientY-rect.top)/rect.height)*2+1;
+              pendingGroundClickRef.current={ndcX,ndcY};
+            }
+          }
+        }
+        return;
+      }
       if(e.pointerType==="mouse"){
         lastMouseRef.current={x:e.clientX,y:e.clientY};
         if(e.button===2){
@@ -3713,7 +4290,7 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           return renderer;
         }}>
-        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} queuedActions={queuedActions} characterMode={characterMode} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onBossHudVisible={setBossHudVisible} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)} mouseSensitivity={mouseSensitivity}/>
+        <World onScore={onScore} onKill={handleKill} paused={paused} onStageChange={handleStageChange} initialStage={initialStage} onPhase3Clear={onPhase3Clear} controls={controls} queuedActions={queuedActions} characterMode={characterMode} zoomTargetRef={zoomTargetRef} tpsAimRef={tpsAimRef} onTpsHudUpdate={setTpsHud} spendEnergy={spendEnergy} onHeldThrowableChange={setHeldThrowableKind} onSecretCabinetHintChange={setShowSecretCabinetHint} onRickHit={handleRickHit} onBossHealth={(health,max)=>setBossHealth({health,max})} onBossHudVisible={setBossHudVisible} onMazeHudUpdate={setMazeHud} onMazeTimeUp={handleMazeTimeUp} pendingGroundClickRef={pendingGroundClickRef} onRickVisible={()=>setPhaseLoading(false)} onStageLoading={()=>setPhaseLoading(true)} mouseSensitivity={mouseSensitivity} keyBindings={keyBindings}/>
       </Canvas>
     )}
     {(rendererMode===null||phaseLoading)&&(
@@ -3721,26 +4298,58 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
         <span className="phase-loading-text">Carregando fase...</span>
       </div>
     )}
+    {worldPhase===10&&!paused&&(
+      <>
+        <MazeMinimap
+          currentRoomId={mazeHud.roomId}
+          visitedRooms={mazeHud.visitedRooms}
+          clearedRooms={mazeHud.clearedRooms}
+          playerPos={mazeHud.playerPos}
+        />
+        <div className={`maze-timer-hud${mazeHud.timeRemaining<=30?" is-urgent":""}`} role="timer" aria-label={`Tempo restante: ${Math.floor(mazeHud.timeRemaining/60)}:${String(mazeHud.timeRemaining%60).padStart(2,"0")}`}>
+          <small>CRONÔMETRO</small>
+          <strong>{String(Math.floor(mazeHud.timeRemaining/60)).padStart(2,"0")}:{String(mazeHud.timeRemaining%60).padStart(2,"0")}</strong>
+        </div>
+        <div className={`maze-room-hud${mazeHud.roomCleared?" is-cleared":""}`}>
+          <div className="maze-room-title">
+            <small>{mazeHud.floorLabel.toUpperCase()}</small>
+            <strong>{mazeHud.roomName.toUpperCase()}</strong>
+          </div>
+          <div className="maze-room-status">
+            {mazeHud.roomCleared
+              ? "PORTAS LIBERADAS"
+              : `DESTRUA OS MONSTROS: ${mazeHud.enemiesAlive}`}
+          </div>
+          {mazeHud.roomCleared&&mazeHud.exits.length>0&&(
+            <div className="maze-exits-list">
+              {mazeHud.exits.map((ex,idx)=>(
+                <span key={idx} className={`maze-exit-tag${ex.isExit?" is-exit":""}`}>{ex.label}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      </>
+    )}
     {isPhase3&&<>
-      <div className={`tps-crosshair${tpsHud.ads?" ads":""}${tpsHud.isFiring?" is-firing":""}${tpsHud.hitMarker!=="none"?` hit-${tpsHud.hitMarker}`:""}${tpsHud.lockedTarget?" is-locked":""}`} aria-hidden="true">
+      {!paused&&<div className={`tps-crosshair${tpsHud.ads?" ads":""}${tpsHud.isFiring?" is-firing":""}${tpsHud.hitMarker!=="none"?` hit-${tpsHud.hitMarker}`:""}${tpsHud.lockedTarget?" is-locked":""}`} aria-hidden="true">
         <span className="tps-pip tps-top"/><span className="tps-pip tps-bottom"/><span className="tps-pip tps-left"/><span className="tps-pip tps-right"/><span className="tps-dot"/>
-      </div>
+      </div>}
       <div className="tps-weapon-hud">
         <small>ESCOPETA</small>
         <strong>{tpsHud.reloading?"RECARREGANDO…":`${tpsHud.ammo} / ${tpsHud.maxAmmo}`}</strong>
         <span className={`tps-lock-badge${tpsHud.lockedTarget?" is-locked":""}`}>
           {tpsHud.lockedTarget
             ? `Z-TARGET: ${tpsHud.lockedTargetKind==="brute"?"BRUTAMONTES":tpsHud.lockedTargetKind==="crawler"?"RASTEJANTE":"CUSPIDOR"}`
-            : "TRAVAR MIRA: Z / TAB"}
+            : `TRAVAR MIRA: ${formatKeyLabel(keyBindings.lockOn)} / TAB`}
         </span>
       </div>
     </>}
-    {hasZoomControls&&<div className="hd-zoom-controls" aria-label="Zoom da câmera">
+    {hasZoomControls&&!paused&&<div className="hd-zoom-controls" aria-label="Zoom da câmera">
       <button type="button" className="hd-zoom-btn" aria-label="Afastar câmera" disabled={zoomDisplay<=0.56} onClick={()=>setHDZoom(zoomTargetRef.current-0.2)}>−</button>
       <button type="button" className="hd-zoom-readout" aria-label="Redefinir zoom" onClick={()=>setHDZoom(1)}>{Math.round(zoomDisplay*100)}%</button>
       <button type="button" className="hd-zoom-btn" aria-label="Aproximar câmera" disabled={zoomDisplay>=2.39} onClick={()=>setHDZoom(zoomTargetRef.current+0.2)}>+</button>
     </div>}
-    {showSecretCabinetHint&&<div className="secret-cabinet-hint" role="status"><strong>ARMÁRIO SECRETO</strong><span>Pressione <b>E</b> para abrir</span></div>}
+    {showSecretCabinetHint&&!paused&&<div className="secret-cabinet-hint" role="status"><strong>ARMÁRIO SECRETO</strong><span>Pressione <b>{formatKeyLabel(keyBindings.pickup)}</b> para abrir</span></div>}
     {(worldPhase===7||(worldPhase===8&&bossHudVisible))&&<div className="boss-health-hud" role="progressbar" aria-label="Energia do chefe" aria-valuemin={0} aria-valuemax={bossHealth.max} aria-valuenow={bossHealth.health}><span>{worldPhase===7?"GUARDIÃO DA CAVERNA":"GUARDIÃO DO LABORATÓRIO · EXPERIMENTO FINAL"}</span><div><i style={{width:`${Math.max(0,bossHealth.health)/bossHealth.max*100}%`}}/></div></div>}
     <div className="rick-energy-hud" aria-label={`Vidas de Rick: ${hearts} de 5; energia especial: ${energy}%`}>
       <span className="rick-lives-label">VIDAS</span>
@@ -3753,41 +4362,43 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
       </div>
       <span className="rick-energy-value">{energy}%</span>
     </div>
-    <div className="action-buttons" aria-label="Ações de Rick">
-      <button type="button" className="action-button action-punch" aria-label={isPhase3?"Atirar com escopeta":"Soco ou ataque"} onPointerDown={press("attack")} onPointerUp={release("attack")} onPointerCancel={release("attack")} onPointerLeave={release("attack")}>{isPhase3?"ATIRAR":"SOCO"}</button>
-      <div className="action-grab-column">
-        {isPhase3 ? (
-          <button type="button" className={`action-button action-grab${tpsHud.ads?" is-active":""}`} aria-label="Mirar sobre o ombro" onPointerDown={e=>{e.preventDefault();tpsAimRef.current.ads=true;}} onPointerUp={e=>{e.preventDefault();tpsAimRef.current.ads=false;}} onPointerCancel={()=>{tpsAimRef.current.ads=false;}} onPointerLeave={()=>{tpsAimRef.current.ads=false;}}>MIRAR</button>
-        ) : (
-          <button type="button" className="action-button action-grab" aria-label="Agarrar e arremessar" onPointerDown={press("grab")} onPointerUp={release("grab")} onPointerCancel={release("grab")} onPointerLeave={release("grab")}>AGARRÃO</button>
-        )}
-        {isPhase3 ? (
-          <button type="button" className="action-button action-pickup" aria-label={heldThrowableKind?"Arremessar objeto":"Pegar objeto ou parte de monstro"} onPointerDown={press("pickup")} onPointerUp={release("pickup")} onPointerCancel={release("pickup")} onPointerLeave={release("pickup")}>{heldThrowableKind?"ARREM.":"PEGAR"}</button>
-        ) : (
-          <button type="button" className="action-button action-pickup" aria-label={heldThrowableKind?"Arremessar objeto":"Pegar objeto ou parte de monstro"} onPointerDown={press("pickup")} onPointerUp={release("pickup")} onPointerCancel={release("pickup")} onPointerLeave={release("pickup")}>{heldThrowableKind?"ARREM.":"PEGAR"}</button>
-        )}
+    {!paused&&<>
+      <div className="action-buttons" aria-label="Ações de Rick">
+        <button type="button" className="action-button action-punch" aria-label={isPhase3?"Atirar com escopeta":"Soco ou ataque"} onPointerDown={press("attack")} onPointerUp={release("attack")} onPointerCancel={release("attack")} onPointerLeave={release("attack")}>{isPhase3?"ATIRAR":"SOCO"}</button>
+        <div className="action-grab-column">
+          {isPhase3 ? (
+            <button type="button" className={`action-button action-grab${tpsHud.ads?" is-active":""}`} aria-label="Mirar sobre o ombro" onPointerDown={e=>{e.preventDefault();tpsAimRef.current.ads=true;}} onPointerUp={e=>{e.preventDefault();tpsAimRef.current.ads=false;}} onPointerCancel={()=>{tpsAimRef.current.ads=false;}} onPointerLeave={()=>{tpsAimRef.current.ads=false;}}>MIRAR</button>
+          ) : (
+            <button type="button" className="action-button action-grab" aria-label="Agarrar e arremessar" onPointerDown={press("grab")} onPointerUp={release("grab")} onPointerCancel={release("grab")} onPointerLeave={release("grab")}>AGARRÃO</button>
+          )}
+          {isPhase3 ? (
+            <button type="button" className="action-button action-pickup" aria-label={heldThrowableKind?"Arremessar objeto":"Pegar objeto ou parte de monstro"} onPointerDown={press("pickup")} onPointerUp={release("pickup")} onPointerCancel={release("pickup")} onPointerLeave={release("pickup")}>{heldThrowableKind?"ARREM.":"PEGAR"}</button>
+          ) : (
+            <button type="button" className="action-button action-pickup" aria-label={heldThrowableKind?"Arremessar objeto":"Pegar objeto ou parte de monstro"} onPointerDown={press("pickup")} onPointerUp={release("pickup")} onPointerCancel={release("pickup")} onPointerLeave={release("pickup")}>{heldThrowableKind?"ARREM.":"PEGAR"}</button>
+          )}
+        </div>
+        <button type="button" className="action-button action-jump" aria-label="Pular" onPointerDown={press("jump")} onPointerUp={release("jump")} onPointerCancel={release("jump")} onPointerLeave={release("jump")}>PULO</button>
+        <button type="button" className="action-button action-crouch" aria-label="Abaixar" onPointerDown={press("crouch")} onPointerUp={release("crouch")} onPointerCancel={release("crouch")} onPointerLeave={release("crouch")}>ABAIXAR</button>
+        {isPhase3&&<>
+          <button type="button" className={`action-button action-lockon${tpsHud.lockedTarget?" is-active":""}`} aria-label={tpsHud.lockedTarget?"Destravar mira Z-Targeting":"Travar mira no alvo Z-Targeting"} onPointerDown={e=>{e.preventDefault();tpsAimRef.current.lockOnToggle=true;}}>{tpsHud.lockedTarget?"DESTRAVAR":"TRAVAR"}</button>
+          {tpsHud.lockedTarget&&<button type="button" className="action-button action-pickup" aria-label="Trocar alvo travado" onPointerDown={e=>{e.preventDefault();tpsAimRef.current.lockOnCycle=true;}}>TROCAR</button>}
+          <button type="button" className="action-button action-headkick" aria-label="Chute direcionado" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTE</button>
+        </>}
+        {!isPhase3&&<>
+          {energy>=34&&<button type="button" className="action-button action-special" aria-label="Super pulo" onPointerDown={press("superJump")} onPointerUp={release("superJump")} onPointerCancel={release("superJump")} onPointerLeave={release("superJump")}>SUPER PULO</button>}
+          {energy>=100&&<button type="button" className="action-button action-super-punch" aria-label="Super sequência de três socos" onPointerDown={press("superPunch")} onPointerUp={release("superPunch")} onPointerCancel={release("superPunch")} onPointerLeave={release("superPunch")}>SUPER SOCO</button>}
+          {energy>=67&&<button type="button" className="action-button action-special" aria-label="Escorão" onPointerDown={press("escorrao")} onPointerUp={release("escorrao")} onPointerCancel={release("escorrao")} onPointerLeave={release("escorrao")}>ESCORÃO</button>}
+          <button type="button" className="action-button action-headkick" aria-label="Chute" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTE</button>
+          <button type="button" className="action-button action-slide" aria-label="Deslizar" onPointerDown={press("slide")} onPointerUp={release("slide")} onPointerCancel={release("slide")} onPointerLeave={release("slide")}>DESLIZAR</button>
+        </>}
       </div>
-      <button type="button" className="action-button action-jump" aria-label="Pular" onPointerDown={press("jump")} onPointerUp={release("jump")} onPointerCancel={release("jump")} onPointerLeave={release("jump")}>PULO</button>
-      <button type="button" className="action-button action-crouch" aria-label="Abaixar" onPointerDown={press("crouch")} onPointerUp={release("crouch")} onPointerCancel={release("crouch")} onPointerLeave={release("crouch")}>ABAIXAR</button>
-      {isPhase3&&<>
-        <button type="button" className={`action-button action-lockon${tpsHud.lockedTarget?" is-active":""}`} aria-label={tpsHud.lockedTarget?"Destravar mira Z-Targeting":"Travar mira no alvo Z-Targeting"} onPointerDown={e=>{e.preventDefault();tpsAimRef.current.lockOnToggle=true;}}>{tpsHud.lockedTarget?"DESTRAVAR":"TRAVAR"}</button>
-        {tpsHud.lockedTarget&&<button type="button" className="action-button action-pickup" aria-label="Trocar alvo travado" onPointerDown={e=>{e.preventDefault();tpsAimRef.current.lockOnCycle=true;}}>TROCAR</button>}
-        <button type="button" className="action-button action-headkick" aria-label="Chute direcionado" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTE</button>
-      </>}
-      {!isPhase3&&<>
-        {energy>=34&&<button type="button" className="action-button action-special" aria-label="Super pulo" onPointerDown={press("superJump")} onPointerUp={release("superJump")} onPointerCancel={release("superJump")} onPointerLeave={release("superJump")}>SUPER PULO</button>}
-        {energy>=100&&<button type="button" className="action-button action-super-punch" aria-label="Super sequência de três socos" onPointerDown={press("superPunch")} onPointerUp={release("superPunch")} onPointerCancel={release("superPunch")} onPointerLeave={release("superPunch")}>SUPER SOCO</button>}
-        {energy>=67&&<button type="button" className="action-button action-special" aria-label="Escorão" onPointerDown={press("escorrao")} onPointerUp={release("escorrao")} onPointerCancel={release("escorrao")} onPointerLeave={release("escorrao")}>ESCORÃO</button>}
-        <button type="button" className="action-button action-headkick" aria-label="Chute" onPointerDown={press("headKick")} onPointerUp={release("headKick")} onPointerCancel={release("headKick")} onPointerLeave={release("headKick")}>CHUTE</button>
-        <button type="button" className="action-button action-slide" aria-label="Deslizar" onPointerDown={press("slide")} onPointerUp={release("slide")} onPointerCancel={release("slide")} onPointerLeave={release("slide")}>DESLIZAR</button>
-      </>}
-    </div>
-    <div ref={joystickRef} className="virtual-joystick" role="application" aria-label="Joystick virtual para movimentar Rick"
-      onPointerDown={e=>{e.preventDefault();joystickInput.current.pointerId=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);updateJoystick(e);}}
-      onPointerMove={e=>{if(joystickInput.current.pointerId===e.pointerId)updateJoystick(e);}}
-      onPointerUp={releaseJoystick} onPointerCancel={releaseJoystick}
-      onLostPointerCapture={()=>{joystickInput.current={x:0,y:0,pointerId:-1};controls.current.horizontal=0;controls.current.depth=0;setKnob({x:0,y:0});}}>
-      <span className="virtual-joystick-ring"/><span className="virtual-joystick-knob" style={{transform:"translate(calc(-50% + "+knob.x+"px), calc(-50% + "+knob.y+"px))"}}/><span className="virtual-joystick-label">MOVE</span>
-    </div>
+      <div ref={joystickRef} className="virtual-joystick" role="application" aria-label="Joystick virtual para movimentar Rick"
+        onPointerDown={e=>{e.preventDefault();joystickInput.current.pointerId=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);updateJoystick(e);}}
+        onPointerMove={e=>{if(joystickInput.current.pointerId===e.pointerId)updateJoystick(e);}}
+        onPointerUp={releaseJoystick} onPointerCancel={releaseJoystick}
+        onLostPointerCapture={()=>{joystickInput.current={x:0,y:0,pointerId:-1};controls.current.horizontal=0;controls.current.depth=0;setKnob({x:0,y:0});}}>
+        <span className="virtual-joystick-ring"/><span className="virtual-joystick-knob" style={{transform:"translate(calc(-50% + "+knob.x+"px), calc(-50% + "+knob.y+"px))"}}/><span className="virtual-joystick-label">MOVE</span>
+      </div>
+    </>}
   </div>;
 }

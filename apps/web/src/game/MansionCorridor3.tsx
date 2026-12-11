@@ -58,10 +58,157 @@ const WALL_SEGMENTS: Array<{ zCenter: number; len: number }> = [
   { zCenter: -32.125, len: 14.5 },
 ];
 
+const DARK_FLICKER_BEAM_INDICES = new Set([2, 6, 10, 12]);
+
+export function getCorridorRoomAt(x: number, z: number): CorridorDoorSpec | null {
+  if (Math.abs(x) <= 6.25) return null;
+  for (const door of CORRIDOR_DOORS) {
+    if (Math.sign(x) === door.side && Math.abs(z - door.z) <= 1.85) {
+      return door;
+    }
+  }
+  return null;
+}
+
+export function isPhase11Walkable(
+  x: number,
+  z: number,
+  openedDoors: Set<number>,
+  margin = 0.34
+): boolean {
+  for (const cov of CORRIDOR_COVERS) {
+    if (Math.abs(x - cov.x) < cov.halfW + margin && Math.abs(z - cov.z) < cov.halfD + margin) {
+      return false;
+    }
+  }
+  if (x >= -5.95 && x <= 5.95 && z >= -38.2 && z <= 29.1) {
+    return true;
+  }
+  for (const door of CORRIDOR_DOORS) {
+    if (!openedDoors.has(door.id) || Math.sign(x) !== door.side) continue;
+    const absX = Math.abs(x);
+    if (absX >= 5.95 && absX <= 7.05 && Math.abs(z - door.z) <= 0.56) {
+      return true;
+    }
+    if (absX >= 6.95 && absX <= 9.42 && Math.abs(z - door.z) <= 1.56) {
+      const hitsBed =
+        Math.abs(x - door.side * 8.83) < 0.82 + margin * 0.6 &&
+        Math.abs(z - (door.z + 0.65)) < 0.58 + margin * 0.6;
+      const hitsNightstand =
+        Math.abs(x - door.side * 9.0) < 0.28 + margin * 0.6 &&
+        Math.abs(z - (door.z - 0.72)) < 0.28 + margin * 0.6;
+      return !hitsBed && !hitsNightstand;
+    }
+  }
+  return false;
+}
+
+function FlickeringCeilingLamp({
+  seed,
+  lampMetal,
+  darkOak,
+}: {
+  seed: number;
+  lampMetal: THREE.Material;
+  darkOak: THREE.Material;
+}) {
+  const lightRef = useRef<THREE.PointLight>(null);
+  const bulbMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: "#2a2018",
+        emissive: "#ffd591",
+        emissiveIntensity: 0,
+        roughness: 0.35,
+      }),
+    []
+  );
+  const stateRef = useRef({
+    timer: 1.4 + seed * 1.15,
+    burstRemaining: 0,
+    burstDuration: 0.9,
+  });
+
+  useEffect(() => {
+    return () => {
+      bulbMat.dispose();
+    };
+  }, [bulbMat]);
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 0.05);
+    const st = stateRef.current;
+    let power = 0;
+
+    if (st.burstRemaining > 0) {
+      st.burstRemaining = Math.max(0, st.burstRemaining - dt);
+      const elapsed = st.burstDuration - st.burstRemaining;
+      const u = elapsed / Math.max(0.01, st.burstDuration);
+      if (u < 0.14) {
+        // Ascende rapidamente
+        power = 1.0;
+      } else if (u < 0.24) {
+        power = 0.08;
+      } else if (u < 0.42) {
+        power = 0.88;
+      } else if (u < 0.54) {
+        power = 0.0;
+      } else if (u < 0.76) {
+        const fastPulse = Math.sin(elapsed * 44 + seed * 9);
+        power = fastPulse > -0.15 ? 0.72 : 0.05;
+      } else if (u < 0.88) {
+        power = 0.32;
+      } else {
+        // Apaga
+        power = 0;
+      }
+      if (st.burstRemaining <= 0) {
+        st.timer = 3.4 + ((seed * 1.7 + elapsed) % 3.8);
+      }
+    } else {
+      st.timer -= dt;
+      if (st.timer <= 0) {
+        st.burstDuration = 0.68 + ((seed * 0.37) % 0.55);
+        st.burstRemaining = st.burstDuration;
+        power = 1.0;
+      }
+    }
+
+    bulbMat.emissiveIntensity = power * 3.4;
+    if (lightRef.current) {
+      lightRef.current.intensity = power * 14.5;
+    }
+  });
+
+  return (
+    <group position={[0, -0.45, 0]}>
+      <mesh position={[0, 0.2, 0]} material={darkOak}>
+        <cylinderGeometry args={[0.025, 0.025, 0.45, 8]} />
+      </mesh>
+      <mesh material={lampMetal}>
+        <torusGeometry args={[0.26, 0.03, 6, 16]} />
+      </mesh>
+      <mesh position={[0, -0.05, 0]} material={bulbMat}>
+        <sphereGeometry args={[0.14, 12, 10]} />
+      </mesh>
+      <pointLight
+        ref={lightRef}
+        position={[0, -0.22, 0]}
+        color="#ffd79a"
+        intensity={0}
+        distance={14}
+        decay={1.7}
+      />
+    </group>
+  );
+}
+
 export function MansionCorridor3({
   openedDoorsRef,
+  darkMode = false,
 }: {
   openedDoorsRef: React.MutableRefObject<Set<number>>;
+  darkMode?: boolean;
 }) {
   const doorLeafRefs = useRef<Record<number, THREE.Group | null>>({});
   const doorCurrentAngles = useRef<Record<number, number>>({});
@@ -77,15 +224,27 @@ export function MansionCorridor3({
     const carpetTrim = new THREE.MeshStandardMaterial({ color: "#9e7a48", roughness: 0.78 });
     const ceiling = new THREE.MeshStandardMaterial({ color: "#120d0d", roughness: 0.96 });
     const lampMetal = new THREE.MeshStandardMaterial({ color: "#3b2c1d", metalness: 0.55, roughness: 0.45 });
-    const lampGlow = new THREE.MeshStandardMaterial({ color: "#e0743a", emissive: "#a83412", emissiveIntensity: 1.1 });
+    const lampGlow = new THREE.MeshStandardMaterial({
+      color: darkMode ? "#1b1412" : "#e0743a",
+      emissive: darkMode ? "#000000" : "#a83412",
+      emissiveIntensity: darkMode ? 0 : 1.1,
+    });
     const endWall = new THREE.MeshStandardMaterial({ color: "#1f1614", roughness: 0.95 });
     const doorWood = new THREE.MeshStandardMaterial({ color: "#3c221b", roughness: 0.78 });
     const doorPanel = new THREE.MeshStandardMaterial({ color: "#2a1612", roughness: 0.82 });
     const endDoor = new THREE.MeshStandardMaterial({ color: "#381817", roughness: 0.76 });
-    const transomGlow = new THREE.MeshStandardMaterial({ color: "#c43822", emissive: "#8f1e10", emissiveIntensity: 1.25 });
+    const transomGlow = new THREE.MeshStandardMaterial({
+      color: darkMode ? "#2c0d09" : "#c43822",
+      emissive: "#8f1e10",
+      emissiveIntensity: darkMode ? 0.14 : 1.25,
+    });
     const roomFloor = new THREE.MeshStandardMaterial({ color: "#231915", roughness: 0.95 });
     const roomWall = new THREE.MeshStandardMaterial({ color: "#1d1413", roughness: 0.96 });
-    const windowGlow = new THREE.MeshStandardMaterial({ color: "#6e2e24", emissive: "#42140d", emissiveIntensity: 0.65 });
+    const windowGlow = new THREE.MeshStandardMaterial({
+      color: darkMode ? "#160d0c" : "#6e2e24",
+      emissive: "#42140d",
+      emissiveIntensity: darkMode ? 0.08 : 0.65,
+    });
     const bedSpread = new THREE.MeshStandardMaterial({ color: "#581b1e", roughness: 0.95 });
     const portrait = new THREE.MeshStandardMaterial({ color: "#5c3e24", roughness: 0.65 });
     const coverTableTop = new THREE.MeshStandardMaterial({ color: "#281812", roughness: 0.85 });
@@ -115,7 +274,7 @@ export function MansionCorridor3({
       coverTableTop,
       coverConsole,
     };
-  }, []);
+  }, [darkMode]);
 
   useEffect(() => {
     return () => {
@@ -140,21 +299,21 @@ export function MansionCorridor3({
   return (
     <group>
       {/* Corridor floor: worn dark oak planks extending z = -40..+31 (doubled width) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -4.5]} material={mats.floorPlank}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -4.5]} material={mats.floorPlank} receiveShadow>
         <planeGeometry args={[13.8, 71]} />
       </mesh>
       {/* Floor plank seams */}
       {[-5.6, -4.4, -3.2, -2.0, -0.8, 0.8, 2.0, 3.2, 4.4, 5.6].map((x) => (
-        <mesh key={`plank-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, -0.01, -4.5]} material={mats.plankSeam}>
+        <mesh key={`plank-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, -0.01, -4.5]} material={mats.plankSeam} receiveShadow>
           <planeGeometry args={[0.03, 70]} />
         </mesh>
       ))}
       {/* Long crimson corridor runner carpet with brass border */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, -4.5]} material={mats.carpetRed}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, -4.5]} material={mats.carpetRed} receiveShadow>
         <planeGeometry args={[3.6, 67.5]} />
       </mesh>
       {[-1.72, 1.72].map((x) => (
-        <mesh key={`carpet-trim-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.007, -4.5]} material={mats.carpetTrim}>
+        <mesh key={`carpet-trim-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.007, -4.5]} material={mats.carpetTrim} receiveShadow>
           <planeGeometry args={[0.09, 67.2]} />
         </mesh>
       ))}
@@ -165,51 +324,56 @@ export function MansionCorridor3({
       </mesh>
       {Array.from({ length: 15 }, (_, i) => {
         const z = 27 - i * 4.7;
+        const isFlickerBulb = darkMode && DARK_FLICKER_BEAM_INDICES.has(i);
         return (
           <group key={`beam-${i}`} position={[0, 4.46, z]}>
             <mesh material={mats.darkOak}>
               <boxGeometry args={[13.6, 0.28, 0.34]} />
             </mesh>
-            {i % 2 === 0 && (
-              <group position={[0, -0.45, 0]}>
-                <mesh position={[0, 0.2, 0]} material={mats.darkOak}>
-                  <cylinderGeometry args={[0.025, 0.025, 0.45, 8]} />
-                </mesh>
-                <mesh material={mats.lampMetal}>
-                  <torusGeometry args={[0.26, 0.03, 6, 16]} />
-                </mesh>
-                <mesh position={[0, -0.05, 0]} material={mats.lampGlow}>
-                  <sphereGeometry args={[0.14, 12, 10]} />
-                </mesh>
-              </group>
+            {isFlickerBulb ? (
+              <FlickeringCeilingLamp seed={i + 1} lampMetal={mats.lampMetal} darkOak={mats.darkOak} />
+            ) : (
+              i % 2 === 0 && (
+                <group position={[0, -0.45, 0]}>
+                  <mesh position={[0, 0.2, 0]} material={mats.darkOak}>
+                    <cylinderGeometry args={[0.025, 0.025, 0.45, 8]} />
+                  </mesh>
+                  <mesh material={mats.lampMetal}>
+                    <torusGeometry args={[0.26, 0.03, 6, 16]} />
+                  </mesh>
+                  <mesh position={[0, -0.05, 0]} material={mats.lampGlow}>
+                    <sphereGeometry args={[0.14, 12, 10]} />
+                  </mesh>
+                </group>
+              )
             )}
           </group>
         );
       })}
 
       {/* Rear entry wall behind Rick (z = +30.5) */}
-      <mesh position={[0, 2.35, 30.6]} material={mats.woodWall}>
+      <mesh position={[0, 2.35, 30.6]} material={mats.woodWall} receiveShadow>
         <boxGeometry args={[13.8, 4.7, 0.45]} />
       </mesh>
 
       {/* End-of-corridor Master Suite Double Door & Gothic Transom (z = -39.2) */}
       <group position={[0, 0, -39.2]}>
-        <mesh position={[0, 2.35, -0.25]} material={mats.endWall}>
+        <mesh position={[0, 2.35, -0.25]} material={mats.endWall} receiveShadow>
           <boxGeometry args={[13.8, 4.7, 0.5]} />
         </mesh>
         {/* Tall doorway arch frame */}
-        <mesh position={[0, 3.65, 0.1]} material={mats.darkOak}>
+        <mesh position={[0, 3.65, 0.1]} material={mats.darkOak} castShadow receiveShadow>
           <boxGeometry args={[3.1, 0.35, 0.28]} />
         </mesh>
         {[-1.42, 1.42].map((dx) => (
-          <mesh key={`end-jamb-${dx}`} position={[dx, 1.8, 0.1]} material={mats.darkOak}>
+          <mesh key={`end-jamb-${dx}`} position={[dx, 1.8, 0.1]} material={mats.darkOak} castShadow receiveShadow>
             <boxGeometry args={[0.26, 3.6, 0.28]} />
           </mesh>
         ))}
         {/* Double oak doors */}
         {[-0.64, 0.64].map((dx, i) => (
           <group key={`end-door-${i}`} position={[dx, 1.75, 0.08]}>
-            <mesh material={mats.endDoor}>
+            <mesh material={mats.endDoor} receiveShadow>
               <boxGeometry args={[1.22, 3.45, 0.12]} />
             </mesh>
             <mesh position={[dx > 0 ? -0.45 : 0.45, -0.1, 0.09]} material={mats.trimGold}>
@@ -229,15 +393,15 @@ export function MansionCorridor3({
           {WALL_SEGMENTS.map((seg, idx) => (
             <group key={`wseg-${side}-${idx}`} position={[side * 6.65, 0, seg.zCenter]}>
               {/* Upper painted/wallpapered corridor wall */}
-              <mesh position={[0, 2.95, 0]} material={mats.woodWall}>
+              <mesh position={[0, 2.95, 0]} material={mats.woodWall} castShadow receiveShadow>
                 <boxGeometry args={[0.38, 3.3, seg.len]} />
               </mesh>
               {/* Lower oak wainscoting */}
-              <mesh position={[-side * 0.03, 0.65, 0]} material={mats.wainscoting}>
+              <mesh position={[-side * 0.03, 0.65, 0]} material={mats.wainscoting} castShadow receiveShadow>
                 <boxGeometry args={[0.42, 1.3, seg.len]} />
               </mesh>
               {/* Chair-rail molding */}
-              <mesh position={[-side * 0.06, 1.32, 0]} material={mats.darkOak}>
+              <mesh position={[-side * 0.06, 1.32, 0]} material={mats.darkOak} receiveShadow>
                 <boxGeometry args={[0.44, 0.1, seg.len]} />
               </mesh>
             </group>
@@ -245,7 +409,7 @@ export function MansionCorridor3({
 
           {/* Upper lintels above every doorway slot so wall is continuous overhead */}
           {DOOR_SLOTS_Z.map((dz) => (
-            <mesh key={`lintel-${side}-${dz}`} position={[side * 6.65, 3.65, dz]} material={mats.woodWall}>
+            <mesh key={`lintel-${side}-${dz}`} position={[side * 6.65, 3.65, dz]} material={mats.woodWall} castShadow receiveShadow>
               <boxGeometry args={[0.4, 2.0, 1.8]} />
             </mesh>
           ))}
@@ -261,11 +425,11 @@ export function MansionCorridor3({
             {/* Door frame architrave */}
             <group position={[doorX, 0, door.z]}>
               {[-0.88, 0.88].map((jz) => (
-                <mesh key={`jamb-${jz}`} position={[0, 1.32, jz]} material={mats.darkOak}>
+                <mesh key={`jamb-${jz}`} position={[0, 1.32, jz]} material={mats.darkOak} castShadow receiveShadow>
                   <boxGeometry args={[0.32, 2.65, 0.14]} />
                 </mesh>
               ))}
-              <mesh position={[0, 2.68, 0]} material={mats.darkOak}>
+              <mesh position={[0, 2.68, 0]} material={mats.darkOak} castShadow receiveShadow>
                 <boxGeometry args={[0.34, 0.18, 1.92]} />
               </mesh>
               {/* Brass room number plaque */}
@@ -280,12 +444,12 @@ export function MansionCorridor3({
                 }}
                 position={[0, 0, -0.79]}
               >
-                <mesh position={[0, 1.3, 0.79]} material={mats.doorWood}>
+                <mesh position={[0, 1.3, 0.79]} material={mats.doorWood} castShadow receiveShadow>
                   <boxGeometry args={[0.11, 2.58, 1.58]} />
                 </mesh>
                 {/* Raised door panels */}
                 {[0.68, 1.82].map((py) => (
-                  <mesh key={`panel-${py}`} position={[-door.side * 0.055, py, 0.79]} material={mats.doorPanel}>
+                  <mesh key={`panel-${py}`} position={[-door.side * 0.055, py, 0.79]} material={mats.doorPanel} receiveShadow>
                     <boxGeometry args={[0.04, 0.76, 1.12]} />
                   </mesh>
                 ))}
@@ -299,15 +463,19 @@ export function MansionCorridor3({
             {/* Furnished Bedroom Alcove visible behind each opened door */}
             <group position={[roomX, 0, door.z]}>
               {/* Bedroom floor */}
-              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.015, 0]} material={mats.roomFloor}>
-                <planeGeometry args={[3.4, 4.1]} />
+              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.015, 0]} material={mats.roomFloor} receiveShadow>
+                <planeGeometry args={[3.5, 4.1]} />
+              </mesh>
+              {/* Bedroom ceiling */}
+              <mesh position={[0, 4.28, 0]} material={mats.ceiling}>
+                <boxGeometry args={[3.55, 0.2, 4.2]} />
               </mesh>
               {/* Bedroom rear wall & side walls */}
-              <mesh position={[door.side * 1.65, 2.1, 0]} material={mats.roomWall}>
+              <mesh position={[door.side * 1.65, 2.1, 0]} material={mats.roomWall} receiveShadow>
                 <boxGeometry args={[0.25, 4.2, 4.1]} />
               </mesh>
               {[-2.0, 2.0].map((sz) => (
-                <mesh key={`rside-${sz}`} position={[0, 2.1, sz]} material={mats.roomWall}>
+                <mesh key={`rside-${sz}`} position={[0, 2.1, sz]} material={mats.roomWall} receiveShadow>
                   <boxGeometry args={[3.4, 4.2, 0.22]} />
                 </mesh>
               ))}
@@ -317,18 +485,18 @@ export function MansionCorridor3({
               </mesh>
               {/* Wooden bed silhouette + crimson bedspread */}
               <group position={[door.side * 0.55, 0, 0.65]}>
-                <mesh position={[0, 0.34, 0]} material={mats.floorPlank}>
+                <mesh position={[0, 0.34, 0]} material={mats.floorPlank} castShadow receiveShadow>
                   <boxGeometry args={[1.65, 0.36, 1.15]} />
                 </mesh>
-                <mesh position={[0, 0.56, 0]} material={mats.bedSpread}>
+                <mesh position={[0, 0.56, 0]} material={mats.bedSpread} castShadow receiveShadow>
                   <boxGeometry args={[1.56, 0.16, 1.06]} />
                 </mesh>
-                <mesh position={[door.side * 0.72, 0.72, 0]} material={mats.endWall}>
+                <mesh position={[door.side * 0.72, 0.72, 0]} material={mats.endWall} castShadow receiveShadow>
                   <boxGeometry args={[0.14, 0.95, 1.18]} />
                 </mesh>
               </group>
               {/* Nightstand */}
-              <mesh position={[door.side * 0.72, 0.35, -0.72]} material={mats.floorPlank}>
+              <mesh position={[door.side * 0.72, 0.35, -0.72]} material={mats.floorPlank} castShadow receiveShadow>
                 <boxGeometry args={[0.56, 0.7, 0.56]} />
               </mesh>
             </group>
@@ -362,28 +530,28 @@ export function MansionCorridor3({
         <group key={cov.id} position={[cov.x, 0, cov.z]}>
           {cov.kind === "table" ? (
             <>
-              <mesh position={[0, 0.48, 0]} material={mats.doorWood}>
+              <mesh position={[0, 0.48, 0]} material={mats.doorWood} castShadow receiveShadow>
                 <boxGeometry args={[cov.halfW * 2, 0.92, cov.halfD * 2]} />
               </mesh>
-              <mesh position={[0, 0.95, 0]} material={mats.coverTableTop}>
+              <mesh position={[0, 0.95, 0]} material={mats.coverTableTop} castShadow receiveShadow>
                 <boxGeometry args={[cov.halfW * 2 + 0.08, 0.08, cov.halfD * 2 + 0.08]} />
               </mesh>
             </>
           ) : cov.kind === "chest" ? (
             <>
-              <mesh position={[0, 0.45, 0]} material={mats.floorPlank}>
+              <mesh position={[0, 0.45, 0]} material={mats.floorPlank} castShadow receiveShadow>
                 <boxGeometry args={[cov.halfW * 2, 0.9, cov.halfD * 2]} />
               </mesh>
-              <mesh position={[0, 0.72, 0]} material={mats.trimGold}>
+              <mesh position={[0, 0.72, 0]} material={mats.trimGold} castShadow receiveShadow>
                 <boxGeometry args={[cov.halfW * 2 + 0.04, 0.08, cov.halfD * 2 + 0.04]} />
               </mesh>
             </>
           ) : (
             <>
-              <mesh position={[0, 0.46, 0]} material={mats.coverConsole}>
+              <mesh position={[0, 0.46, 0]} material={mats.coverConsole} castShadow receiveShadow>
                 <boxGeometry args={[cov.halfW * 2, 0.92, cov.halfD * 2]} />
               </mesh>
-              <mesh position={[0, 0.93, 0]} material={mats.coverTableTop}>
+              <mesh position={[0, 0.93, 0]} material={mats.coverTableTop} castShadow receiveShadow>
                 <boxGeometry args={[cov.halfW * 2 + 0.06, 0.07, cov.halfD * 2 + 0.06]} />
               </mesh>
             </>

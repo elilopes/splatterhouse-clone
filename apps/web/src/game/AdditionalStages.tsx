@@ -65,25 +65,51 @@ export function MansionBasement() {
 export function UndergroundDungeon() {
   return <group>
     <color attach="background" args={["#08090c"]}/>
-    <Stone position={[0,-0.35,0]} scale={[140,0.7,16]} color="#29272a"/>
-    <Stone position={[0,6.35,0]} scale={[140,0.65,16]} color="#17171b"/>
-    <Stone position={[0,2.7,-7.7]} scale={[140,5.7,0.9]} color="#302b30"/>
-    {/* Entrada frontal aberta: a câmera lateral fica no lado +Z e precisa enxergar a masmorra. */}
-    {Array.from({length:8},(_,i)=><group key={i} position={[-35+Math.floor(i/2)*17,(0),i%2?-4.8:4.8]}>
-      <mesh position={[0,1.65,0]}><cylinderGeometry args={[0.62,0.82,3.3,7]}/><meshStandardMaterial color="#51494d" roughness={1}/></mesh>
-      <mesh position={[0,3.35,0]}><cylinderGeometry args={[0.95,0.95,0.28,7]}/><meshStandardMaterial color="#77686b"/></mesh>
+    <fog attach="fog" args={["#08090c",26,94]}/>
+    {/* Piso amplo com mesma profundidade e formato aberto da Fase 08 e Fase 01 para permitir subir, descer e avançar lateralmente */}
+    <Stone position={[18,-0.38,0]} scale={[114,0.76,16]} color="#252227"/>
+    <mesh position={[18,0.018,0]} rotation={[-Math.PI/2,0,0]} receiveShadow>
+      <planeGeometry args={[113,15.4]}/>
+      <meshStandardMaterial color="#343038" roughness={0.96} metalness={0.08}/>
+    </mesh>
+    {Array.from({length:18},(_,i)=><mesh key={`dungeon-seam-x-${i}`} position={[-34+i*6.1,0.027,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[0.055,15.2]}/><meshStandardMaterial color="#18151a" roughness={1}/></mesh>)}
+    {[-3.4,0,3.4].map(z=><mesh key={`dungeon-seam-z-${z}`} position={[18,0.026,z]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[113,0.05]}/><meshStandardMaterial color="#1c181f" roughness={1}/></mesh>)}
+    {[-5.9,5.9].map(z=><mesh key={`dungeon-edge-${z}`} position={[18,0.03,z]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[113,0.14]}/><meshStandardMaterial color="#6e3633" emissive="#3b1414" emissiveIntensity={0.32}/></mesh>)}
+
+    {/* Parede traseira alta e teto elevado como na Fase 08 para nunca obstruir a câmera frontal (+Z) */}
+    <Stone position={[18,6.2,-7.75]} scale={[114,12.4,0.7]} color="#1c191f"/>
+    <Stone position={[18,9.3,0]} scale={[114,0.4,15.2]} color="#121116"/>
+
+    {/* Pilastras e colunas recuadas ao fundo (-Z) mantendo todo o corredor caminhável livre */}
+    {[-32,-16,0,16,32,48,64].map(x=><group key={`back-pillar-${x}`} position={[x,0,-6.55]}>
+      <mesh position={[0,3.0,0]} castShadow><cylinderGeometry args={[0.55,0.74,6.0,8]}/><meshStandardMaterial color="#494248" roughness={0.96}/></mesh>
+      <mesh position={[0,6.1,0]}><cylinderGeometry args={[0.88,0.88,0.28,8]}/><meshStandardMaterial color="#695c61" roughness={0.9}/></mesh>
+      <Stone position={[0,0.22,0]} scale={[1.65,0.44,1.65]} color="#3a3339"/>
     </group>)}
-    {Array.from({length:28},(_,i)=><mesh key={i} position={[-39+(i*3.95)%106,5.5-(0.8+(i%5)*0.28)/2,-6+(i*3.17)%12]}><coneGeometry args={[0.22+(i%3)*0.06,0.8+(i%5)*0.28,6]}/><meshStandardMaterial color="#39343a"/></mesh>)}
-    {[-30,-5,20,45,65].map(x=><group key={x}><WallTorch position={[x,2,-6.7]}/><WallTorch position={[x,2,6.7]}/></group>)}
-    {[-20,10,40].map(x=><group key={x} position={[x,0,0]}>
-      <Stone position={[0,0.14,0]} scale={[5.2,0.28,2.2]} color="#494146"/>
-      {Array.from({length:7},(_,i)=><mesh key={i} position={[-2+i*0.66,0.52,0]}><coneGeometry args={[0.23,0.7,4]}/><meshStandardMaterial color="#8b7779" metalness={0.25}/></mesh>)}
+
+    {/* Estalactites altas na parte superior/traseira */}
+    {Array.from({length:24},(_,i)=><mesh key={i} position={[-34+i*4.4,8.25-(0.9+(i%4)*0.32)/2,-6.4+(i%3)*1.7]}><coneGeometry args={[0.24+(i%3)*0.07,0.9+(i%4)*0.32,6]}/><meshStandardMaterial color="#38333a" roughness={0.95}/></mesh>)}
+
+    {/* Tochas na parede de fundo */}
+    {[-30,-10,10,30,50,66].map(x=><WallTorch key={x} position={[x,2.35,-6.7]}/>)}
+
+    {/* Armadilhas de espinhos em profundidades alternadas para incentivar subida e descida pelo chão */}
+    {[{x:-18,z:-2.9},{x:10,z:2.8},{x:38,z:-2.6}].map((trap)=><group key={trap.x} position={[trap.x,0,trap.z]}>
+      <Stone position={[0,0.09,0]} scale={[3.4,0.18,1.5]} color="#494146"/>
+      {Array.from({length:5},(_,i)=><mesh key={i} position={[-1.2+i*0.6,0.38,0]}><coneGeometry args={[0.18,0.52,4]}/><meshStandardMaterial color="#8b7779" metalness={0.25}/></mesh>)}
     </group>)}
+
+    {/* Portal de saída para o cemitério no fim da masmorra */}
     <group position={[65,0,0]}>
-      <Stone position={[0,2.2,0]} scale={[6.5,4.4,0.9]} color="#211c22"/>
-      <mesh position={[0,2.2,0.52]}><circleGeometry args={[1.5,14]}/><meshStandardMaterial color="#5b1b28" emissive="#3b0710" emissiveIntensity={1.1}/></mesh>
-      <mesh position={[0,2.2,0.6]}><torusGeometry args={[1.95,0.14,8,18]}/><meshStandardMaterial color="#92745c" metalness={0.35}/></mesh>
+      <Stone position={[0,2.2,-1.5]} scale={[4.4,4.4,4.8]} color="#1d181e"/>
+      <Stone position={[0,4.55,-1.5]} scale={[4.8,0.32,5.2]} color="#68595c"/>
+      <mesh position={[0,2.2,1.02]}><circleGeometry args={[1.45,18]}/><meshStandardMaterial color="#5b1b28" emissive="#8f1e2e" emissiveIntensity={1.15}/></mesh>
+      <mesh position={[0,2.2,1.08]}><torusGeometry args={[1.75,0.13,8,18]}/><meshStandardMaterial color="#92745c" metalness={0.35}/></mesh>
     </group>
+    <pointLight position={[-22,5.5,2]} intensity={3.4} distance={34} color="#c26e44"/>
+    <pointLight position={[2,6.2,2]} intensity={3.2} distance={34} color="#b84a42"/>
+    <pointLight position={[26,6.2,2]} intensity={3.2} distance={34} color="#9e6248"/>
+    <pointLight position={[52,5.5,2]} intensity={3.6} distance={34} color="#c94348"/>
   </group>;
 }
 

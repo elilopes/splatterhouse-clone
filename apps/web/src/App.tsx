@@ -1,5 +1,16 @@
 import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import type { GraphicsQuality } from "./game/GameView";
+import {
+  DEFAULT_KEY_BINDINGS,
+  KEY_BINDING_META,
+  formatKeyLabel,
+  loadKeyBindings,
+  normalizeKey,
+  saveKeyBindings,
+  type KeyActionId,
+  type KeyBindingCategory,
+  type KeyBindings,
+} from "./game/keyBindings";
 import { loadLocalProgress, saveLocalProgress } from "./game/save";
 import type { GameProgress } from "./game/types";
 import { auth, cloudSave, firebaseReady, signInGoogle, signInGuest } from "./firebase/client";
@@ -134,12 +145,18 @@ export default function App() {
   const [progress, setProgress] = useState<GameProgress>(() => loadLocalProgress());
   const [paused, setPaused] = useState(false);
   const [screen, setScreen] = useState<Screen>("title");
-  const [selectedStartStage, setSelectedStartStage] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(1);
-  const [currentPhase, setCurrentPhase] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>(1);
+  const [selectedStartStage, setSelectedStartStage] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11>(1);
+  const [currentPhase, setCurrentPhase] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11>(1);
   const [phase3Cleared, setPhase3Cleared] = useState(false);
   const [rickDead,setRickDead] = useState(false);
+  const [rickDeathReason, setRickDeathReason] = useState("Rick sofreu cinco impactos dos monstros.");
   const [gameRunId, setGameRunId] = useState(0);
   const [isGlbViewerOpen, setIsGlbViewerOpen] = useState(false);
+  const [isDescModalOpen, setIsDescModalOpen] = useState(false);
+  const [isKeyConfigOpen, setIsKeyConfigOpen] = useState(false);
+  const [listeningAction, setListeningAction] = useState<KeyActionId | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [keyBindings, setKeyBindings] = useState<KeyBindings>(() => loadKeyBindings());
   const [message, setMessage] = useState("Modo visitante — progresso salvo neste dispositivo");
   const [mouseSensitivity, setMouseSensitivity] = useState(1.0);
   const [graphicsQuality,setGraphicsQuality] = useState<GraphicsQuality>(() => {
@@ -154,6 +171,50 @@ export default function App() {
   },[graphicsQuality]);
 
   useEffect(() => saveLocalProgress(progress), [progress]);
+  useEffect(() => saveKeyBindings(keyBindings), [keyBindings]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    if (!paused) {
+      setIsDescModalOpen(false);
+      setIsKeyConfigOpen(false);
+      setListeningAction(null);
+    }
+  }, [paused]);
+
+  useEffect(() => {
+    if (!isKeyConfigOpen || !listeningAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const k = normalizeKey(e.key);
+      if (k === "escape") {
+        setListeningAction(null);
+        return;
+      }
+      setKeyBindings((prev) => {
+        const next = { ...prev };
+        const previousKey = prev[listeningAction];
+        for (const otherId of Object.keys(prev) as KeyActionId[]) {
+          if (otherId !== listeningAction && prev[otherId] === k) {
+            next[otherId] = previousKey;
+          }
+        }
+        next[listeningAction] = k;
+        return next;
+      });
+      setListeningAction(null);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isKeyConfigOpen, listeningAction]);
 
   async function connectGoogle() {
     try { const result=await signInGoogle(); await cloudSave(result.user.uid,progress); setMessage(`Conta Google conectada: ${result.user.displayName??result.user.email}`); }
@@ -163,12 +224,16 @@ export default function App() {
     try { const result=await signInGuest(); await cloudSave(result.user.uid,progress); setMessage("Visitante autenticado e progresso sincronizado."); }
     catch(error){setMessage(error instanceof Error?error.message:"Falha na autenticação visitante.");}
   }
-  function startGame(stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 = selectedStartStage){
+  function startGame(stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 = selectedStartStage){
     setSelectedStartStage(stage);
     setCurrentPhase(stage);
     setPaused(false);
+    setIsDescModalOpen(false);
+    setIsKeyConfigOpen(false);
+    setListeningAction(null);
     setPhase3Cleared(false);
     setRickDead(false);
+    setRickDeathReason("Rick sofreu cinco impactos dos monstros.");
     setGameRunId(id=>id+1);
     setScreen("playing");
     if (typeof window !== "undefined") {
@@ -176,9 +241,51 @@ export default function App() {
     }
   }
 
+  function exitToTitle() {
+    setPaused(false);
+    setIsDescModalOpen(false);
+    setIsKeyConfigOpen(false);
+    setListeningAction(null);
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setIsFullscreen(false);
+    setScreen("title");
+  }
+
+  function toggleFullscreen() {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } else {
+      setIsFullscreen(false);
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+  }
+
+  const phaseNames: Record<number, { num: string; title: string; subtitle: string; desc: string }> = {
+    1: { num: "01", title: "O terreno da mansão", subtitle: "FASE 01 · EXTERIOR", desc: "Avance pelos portões e muro gosmento da mansão enquanto cães demoníacos e mortos-vivos atacam. Recolha armas brancas e bastões de ferro pelo caminho." },
+    2: { num: "02", title: "Dentro da mansão", subtitle: "FASE 02 · INTERIOR", desc: "Explore o salão da mansão em perspectiva 2,5D e suba a escadaria até a porta superior para entrar no corredor dos quartos." },
+    3: { num: "03", title: "Corredor dos quartos", subtitle: "FASE 03 · CORREDOR TPS", desc: "Avance em terceira pessoa sobre o ombro pelos quartos assombrados da mansão, usando mesas e baús como cobertura contra as emboscadas das portas." },
+    4: { num: "04", title: "Porão da mansão", subtitle: "FASE 04 · PORÃO", desc: "Explore corredores estreitos, celas e salas de experimentos. Procure a rota até a câmara de contenção e enfrente a criatura deformada." },
+    5: { num: "05", title: "Masmorra subterrânea", subtitle: "FASE 05 · MASMORRA", desc: "Beat ’em up 2,5D: movimente Rick nas quatro direções enquanto o cenário avança da esquerda para a direita." },
+    6: { num: "06", title: "Cemitério", subtitle: "FASE 06 · CEMITÉRIO", desc: "Avance entre lápides, mausoléus e árvores retorcidas. Os mortos emergem do solo e a criatura formada por cadáveres aguarda no mausoléu." },
+    7: { num: "07", title: "Guardião da caverna", subtitle: "FASE 07 · CHEFE DA CAVERNA", desc: "Entre na arena subterrânea e enfrente o Guardião da Caverna: um colosso de armadura vermelha e elmo de caveira, maior que Rick. Ataque repetidamente para esgotar sua barra de energia." },
+    8: { num: "08", title: "Laboratório abandonado", subtitle: "FASE 08 · LABORATÓRIO", desc: "Invada o laboratório abandonado do parapsicólogo Dr. Henry West. Atravesse salas de necropsia, tanques de contenção e bancadas de experimentos macabros. Enfrente as criaturas resultantes das pesquisas e o protótipo final do doutor." },
+    9: { num: "09", title: "Trilha da floresta", subtitle: "FASE 09 · TRILHA TPS", desc: "Percorra uma trilha de terra sinuosa cercada por árvores à esquerda e à direita, saltando sobre troncos caídos no caminho enquanto enfrenta monstros em terceira pessoa." },
+    10: { num: "10", title: "Labirinto da mansão", subtitle: "FASE 10 · LABIRINTO CRONOMETRADO", desc: "Explore 15 cômodos (quartos, salas, cozinhas e becos sem saída) interligados dentro da mansão antes que o cronômetro regressivo zere. Portas, escadas na parede e buracos no chão só aparecem após destruir todos os monstros do cenário atual. Use o minimapa circular e clique com o mouse para movimentar Rick (point & click)." },
+    11: { num: "11", title: "Corredor sombrio", subtitle: "FASE 11 · CORREDOR NOTURNO TPS", desc: "Percorra o mesmo corredor dos quartos da Fase 03 em escuridão total, iluminado apenas pela lanterna acoplada à escopeta de Rick e por poucas lâmpadas do teto que acendem rapidamente, piscam e apagam. Entre e saia livremente dos quartos de volta ao corredor sem mudar de cenário." },
+  };
+
+  const currentPhaseInfo = phaseNames[currentPhase] || phaseNames[1];
+
   return (
     <AppErrorBoundary>
-      <main className={`app-shell ${screen === "title" ? "title-screen" : "playing-screen"}`}>
+      <main className={`app-shell ${screen === "title" ? "title-screen" : "playing-screen"}${screen === "playing" && isFullscreen ? " is-fullscreen" : ""}`}>
       {screen === "title" ? (
         <section className="title-menu">
           <div className="title-atmosphere" aria-hidden="true" />
@@ -229,6 +336,8 @@ export default function App() {
                 <button className={selectedStartStage===7?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(7)}><span className="direct-stage-number">07</span><strong>Guardião da caverna</strong><small>Arena de chefe · 2,5D</small><em>ENFRENTAR CHEFE</em></button>
                 <button className={selectedStartStage===8?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(8)}><span className="direct-stage-number">08</span><strong>Laboratório abandonado</strong><small>Dr. Henry West · Horror científico</small><em>INVADIR LABORATÓRIO</em></button>
                 <button className={selectedStartStage===9?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(9)}><span className="direct-stage-number">09</span><strong>Trilha da floresta</strong><small>Combate · TPS</small><em>EXPLORAR FLORESTA</em></button>
+                <button className={selectedStartStage===10?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(10)}><span className="direct-stage-number">10</span><strong>Labirinto da mansão</strong><small>15 cômodos · Minimapa · Point &amp; Click</small><em>ENTRAR NO LABIRINTO</em></button>
+                <button className={selectedStartStage===11?"direct-stage-card selected":"direct-stage-card"} onClick={()=>startGame(11)}><span className="direct-stage-number">11</span><strong>Corredor sombrio</strong><small>TPS · Lanterna na escopeta</small><em>ENTRAR NO ESCURO</em></button>
               </div>
             </section>
             <div className="title-account">
@@ -243,14 +352,18 @@ export default function App() {
         </section>
       ) : (
         <>
-          <header className="topbar">
-            <div><span className="eyebrow">CAMPANHA • O DESPERTAR</span><h1>SPLATTERHOUSE</h1></div>
-            <div className="account-actions"><span className="save-status">{auth?.currentUser?"Conta conectada":message}</span><button className="secondary" onClick={()=>setPaused(v=>!v)} disabled={phase3Cleared}>{paused?"Continuar":"Pausar"}</button><button className="secondary" onClick={()=>setScreen("title")}>Menu inicial</button></div>
-          </header>
+          {!isFullscreen && (
+            <header className="topbar">
+              <div><span className="eyebrow">CAMPANHA • O DESPERTAR</span><h1>SPLATTERHOUSE</h1></div>
+              <div className="account-actions"><span className="save-status">{auth?.currentUser?"Conta conectada":message}</span><button className="secondary" onClick={()=>setPaused(v=>!v)} disabled={phase3Cleared}>{paused?"Continuar":"Pausar"}</button><button className="secondary" onClick={exitToTitle}>Menu inicial</button></div>
+            </header>
+          )}
           <section className="game-layout">
             <div className="game-frame">
-              <button type="button" className="pause-btn-topleft" aria-label="Pausar jogo" onClick={() => setPaused(true)}>II</button>
-              <GameErrorBoundary onReset={() => setScreen("title")}>
+              {!paused && !phase3Cleared && !rickDead && (
+                <button type="button" className="pause-btn-topleft" aria-label="Pausar jogo" onClick={() => setPaused(true)}>II</button>
+              )}
+              <GameErrorBoundary onReset={exitToTitle}>
                 <Suspense
                   fallback={
                     <div className="phase-loading-overlay" role="status" aria-live="polite">
@@ -264,24 +377,26 @@ export default function App() {
                     paused={paused||phase3Cleared||rickDead}
                     initialStage={selectedStartStage}
                     mouseSensitivity={mouseSensitivity}
+                    keyBindings={keyBindings}
                     onScore={points=>setProgress(p=>({...p,totalScore:p.totalScore+points}))}
                     onKill={()=>setProgress(p=>({...p,totalKills:p.totalKills+1}))}
                     onPhase3Clear={()=>setPhase3Cleared(true)}
-                    onRickDeath={()=>setRickDead(true)}
+                    onRickDeath={reason=>{setRickDeathReason(reason??"Rick sofreu cinco impactos dos monstros.");setRickDead(true);}}
                     onStageChange={stage=>{
                       setCurrentPhase(stage);
-                      const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":stage===6?"cemiterio":stage===7?"arena-chefe-caverna":stage===8?"laboratorio-abandonado":"floresta-trilha";
+                      const checkpoint=stage===1?"mansao-exterior-start":stage===2?"mansao-interior-entry":stage===3?"mansao-corredor-quartos":stage===4?"mansao-porao":stage===5?"masmorra-subterranea":stage===6?"cemiterio":stage===7?"arena-chefe-caverna":stage===8?"laboratorio-abandonado":stage===9?"floresta-trilha":stage===10?"labirinto-mansao":"mansao-corredor-sombrio";
                       setProgress(p=>({...p,currentStage:stage,unlockedStages:[...new Set([...p.unlockedStages,stage])],checkpoint}));
                     }}
                   />
                 </Suspense>
               </GameErrorBoundary>
               <div className="hud">
-                <div><small>FASE</small><strong>0{currentPhase}/09</strong></div>
-                <div><small>LOCAL</small><strong>{currentPhase===1?"TERRENO":currentPhase===2?"MANSÃO":currentPhase===3?"CORREDOR":currentPhase===4?"PORÃO":currentPhase===5?"MASMORRA":currentPhase===6?"CEMITÉRIO":currentPhase===7?"CAVERNA":currentPhase===8?"LABORATÓRIO":"FLORESTA"}</strong></div>
+                <div><small>FASE</small><strong>{String(currentPhase).padStart(2,"0")}/11</strong></div>
+                <div><small>LOCAL</small><strong>{currentPhase===1?"TERRENO":currentPhase===2?"MANSÃO":currentPhase===3?"CORREDOR":currentPhase===4?"PORÃO":currentPhase===5?"MASMORRA":currentPhase===6?"CEMITÉRIO":currentPhase===7?"CAVERNA":currentPhase===8?"LABORATÓRIO":currentPhase===9?"FLORESTA":currentPhase===10?"LABIRINTO":"CORREDOR ESCURO"}</strong></div>
                 <div><small>PONTUAÇÃO</small><strong>{progress.totalScore.toLocaleString("pt-BR")}</strong></div>
               </div>
-              {paused&&!phase3Cleared&&<div className="pause-overlay">
+              {paused&&!phase3Cleared&&!rickDead&&<div className="pause-overlay">
+                <span className="eyebrow" style={{ color: "#ffd166", letterSpacing: "0.2em", fontSize: "12px", fontWeight: 950 }}>FASE {String(currentPhase).padStart(2,"0")} · {currentPhaseInfo.title.toUpperCase()}</span>
                 <h2>JOGO PAUSADO</h2>
                 <div className="pause-settings-group">
                   <label htmlFor="mouse-sens-slider">SENSIBILIDADE DO MOUSE / MIRA: {mouseSensitivity.toFixed(1)}x</label>
@@ -295,16 +410,130 @@ export default function App() {
                     onChange={(e) => setMouseSensitivity(parseFloat(e.target.value))}
                   />
                 </div>
-                <button onClick={()=>setPaused(false)}>CONTINUAR</button>
-                <button className="secondary" onClick={()=>setScreen("title")}>MENU PRINCIPAL</button>
+                <div className="pause-menu-actions">
+                  <button onClick={()=>setPaused(false)}>CONTINUAR</button>
+                  <button className="secondary" onClick={() => { setIsKeyConfigOpen(false); setIsDescModalOpen(true); }}>DESCRIÇÃO DA FASE</button>
+                  <button className="secondary" onClick={() => { setIsDescModalOpen(false); setListeningAction(null); setIsKeyConfigOpen(true); }}>CONFIG TECLADO</button>
+                  <button className="secondary" onClick={toggleFullscreen}>{isFullscreen ? "SAIR DA TELA CHEIA" : "TELA CHEIA"}</button>
+                  <button className="secondary" onClick={exitToTitle}>MENU PRINCIPAL</button>
+                </div>
               </div>}
+              {paused&&isDescModalOpen&&!phase3Cleared&&!rickDead&&(
+                <div className="pause-overlay pause-modal-backdrop">
+                  <div className="pause-modal-card" role="dialog" aria-modal="true" aria-labelledby="phase-desc-title">
+                    <span className="eyebrow">{currentPhaseInfo.subtitle}</span>
+                    <h2 id="phase-desc-title">{currentPhaseInfo.title}</h2>
+                    <p className="pause-modal-desc">{currentPhaseInfo.desc}</p>
+                    {currentPhase===1 ? (
+                      <div className="stage-list"><span className="active">01 · Muro gosmento</span><span>02 · Bosque de árvores</span><span>03 · Frente da mansão</span></div>
+                    ) : currentPhase===2 ? (
+                      <div className="stage-list"><span className="active">01 · Salão principal</span><span>02 · Escadaria superior</span><span>03 · Porta do corredor</span></div>
+                    ) : currentPhase===3 ? (
+                      <div className="stage-list"><span className="active">01 · Quartos 01–04</span><span>02 · Quartos 05–08</span><span>03 · Suíte Principal</span></div>
+                    ) : currentPhase===4 ? (
+                      <div className="stage-list"><span className="active">01 · Corredores e celas</span><span>02 · Laboratórios</span><span>03 · Câmara de contenção</span></div>
+                    ) : currentPhase===5 ? (
+                      <div className="stage-list"><span className="active">01 · Túneis de acesso</span><span>02 · Salões subterrâneos</span><span>03 · Saída para o cemitério</span></div>
+                    ) : currentPhase===6 ? (
+                      <div className="stage-list"><span className="active">01 · Túmulos antigos</span><span>02 · Mausoléu</span><span>03 · Sepultura coletiva</span></div>
+                    ) : currentPhase===8 ? (
+                      <div className="stage-list"><span className="active">01 · Sala de necropsia</span><span>02 · Tanques de contenção</span><span>03 · Experimento de West</span></div>
+                    ) : currentPhase===9 ? (
+                      <div className="stage-list"><span className="active">01 · Entrada da trilha</span><span>02 · Curvas em S e troncos</span><span>03 · Portal da clareira</span></div>
+                    ) : currentPhase===10 ? (
+                      <div className="stage-list"><span className="active">01 · Salas e Cozinha (Térreo)</span><span>02 · Quartos (Andar Superior)</span><span>03 · Subsolo e Saída da Mansão</span></div>
+                    ) : currentPhase===11 ? (
+                      <div className="stage-list"><span className="active">01 · Escuridão e lanterna</span><span>02 · Quartos abertos</span><span>03 · Suíte Principal</span></div>
+                    ) : (
+                      <div className="stage-list"><span className="active">01 · Arena subterrânea</span><span>02 · Guardião desperto</span><span>03 · Derrote o chefe</span></div>
+                    )}
+                    <div className="stat"><span>Checkpoint</span><b>{progress.checkpoint}</b></div>
+                    <div className="stat"><span>Eliminações</span><b>{progress.totalKills}</b></div>
+                    {currentPhase===3||currentPhase===9||currentPhase===11 ? (
+                      <p className="hint">
+                        Mover/orbitar: {formatKeyLabel(keyBindings.moveUp)}/{formatKeyLabel(keyBindings.moveLeft)}/{formatKeyLabel(keyBindings.moveDown)}/{formatKeyLabel(keyBindings.moveRight)} ou setas · Travar mira (Z-Targeting): {formatKeyLabel(keyBindings.lockOn)} ou Tab · Trocar alvo: {formatKeyLabel(keyBindings.cycleLock)} · Atirar: clique esquerdo / {formatKeyLabel(keyBindings.attack)} · Corpo a corpo / Chute direcionado: {formatKeyLabel(keyBindings.grab)} ou {formatKeyLabel(keyBindings.headKick)} · Trocar arma (Escopeta/Foice): {formatKeyLabel(keyBindings.switchWeapon)} · Zoom sobre o ombro: botão direito / {formatKeyLabel(keyBindings.ads)} · Recarregar: {formatKeyLabel(keyBindings.reload)} · Pulo / Salto lateral: {formatKeyLabel(keyBindings.jump)}.
+                      </p>
+                    ) : (
+                      <>
+                        <p className="hint">
+                          Mover: {formatKeyLabel(keyBindings.moveUp)}/{formatKeyLabel(keyBindings.moveLeft)}/{formatKeyLabel(keyBindings.moveDown)}/{formatKeyLabel(keyBindings.moveRight)}, setas, joystick virtual ou clique do mouse no chão (point &amp; click) · Soco/ataque: {formatKeyLabel(keyBindings.attack)} · Agarrão: {formatKeyLabel(keyBindings.grab)} · Pulo: {formatKeyLabel(keyBindings.jump)} · Abaixar: {formatKeyLabel(keyBindings.crouch)} · Chute: {formatKeyLabel(keyBindings.headKick)} · Deslizar: {formatKeyLabel(keyBindings.slide)} · Pegar/arremessar objetos e partes de monstros: {formatKeyLabel(keyBindings.pickup)} ou G no teclado (ou botão PEGAR/ARREM.).
+                        </p>
+                        <p className="hint">
+                          Sequência de armas: mãos → cano → facão → escopeta. A entrada da mansão leva à Fase 02; a escadaria leva à Fase 03; o corredor conduz ao porão, à masmorra, ao cemitério, ao laboratório de Dr. West e à trilha da floresta.
+                        </p>
+                      </>
+                    )}
+                    <div className="pause-modal-footer">
+                      <button onClick={() => setIsDescModalOpen(false)}>FECHAR</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {paused&&isKeyConfigOpen&&!phase3Cleared&&!rickDead&&(
+                <div className="pause-overlay pause-modal-backdrop">
+                  <div className="pause-modal-card keyconfig-modal-card" role="dialog" aria-modal="true" aria-labelledby="key-config-title">
+                    <span className="eyebrow">CONTROLES DO TECLADO</span>
+                    <h2 id="key-config-title">CONFIGURAR TECLADO</h2>
+                    <p className="pause-modal-subtitle">
+                      {listeningAction
+                        ? "Pressione a nova tecla desejada no teclado (ESC cancela)."
+                        : "Clique em uma tecla para alterar as ações e movimentos do Rick."}
+                    </p>
+                    <div className="keyconfig-scroll">
+                      {(["Movimentação", "Ações e Combate", "Combate TPS (Fases 03, 09 e 11)"] as KeyBindingCategory[]).map((category) => (
+                        <div key={category} className="keyconfig-category">
+                          <h3>{category}</h3>
+                          <div className="keyconfig-list">
+                            {KEY_BINDING_META.filter((item) => item.category === category).map((item) => {
+                              const isListening = listeningAction === item.id;
+                              return (
+                                <div key={item.id} className="keyconfig-row">
+                                  <span>{item.label}</span>
+                                  <button
+                                    type="button"
+                                    className={`keyconfig-key-btn${isListening ? " is-listening" : ""}`}
+                                    onClick={() => setListeningAction(isListening ? null : item.id)}
+                                  >
+                                    {isListening ? "PRESSIONE..." : formatKeyLabel(keyBindings[item.id])}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pause-modal-footer">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setListeningAction(null);
+                          setKeyBindings({ ...DEFAULT_KEY_BINDINGS });
+                        }}
+                      >
+                        RESTAURAR PADRÃO
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setListeningAction(null);
+                          setIsKeyConfigOpen(false);
+                        }}
+                      >
+                        FECHAR
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
               {rickDead&&<div className="pause-overlay rick-death-overlay">
                 <span className="eyebrow">FIM DE JOGO</span>
                 <h2>RICK MORREU</h2>
-                <p className="victory-stats">Rick sofreu cinco impactos dos monstros.</p>
+                <p className="victory-stats">{rickDeathReason}</p>
                 <div className="victory-actions">
                   <button onClick={()=>startGame(currentPhase)}>REINICIAR FASE</button>
-                  <button className="secondary" onClick={()=>{setRickDead(false);setScreen("title");}}>MENU INICIAL</button>
+                  <button className="secondary" onClick={()=>{setRickDead(false);exitToTitle();}}>MENU INICIAL</button>
                 </div>
               </div>}
               {phase3Cleared&&<div className="pause-overlay victory-overlay">
@@ -313,55 +542,14 @@ export default function App() {
                 <p className="victory-stats">Pontuação: {progress.totalScore.toLocaleString("pt-BR")} · Eliminações: {progress.totalKills}</p>
                 <div className="victory-actions">
                   <button onClick={()=>startGame()}>JOGAR NOVAMENTE</button>
-                  <button className="secondary" onClick={()=>setScreen("title")}>MENU INICIAL</button>
+                  <button className="secondary" onClick={exitToTitle}>MENU INICIAL</button>
                 </div>
               </div>}
             </div>
-            <aside className="side-panel">
-              <span className="eyebrow">{currentPhase===1?"FASE 01 · EXTERIOR":currentPhase===2?"FASE 02 · INTERIOR":currentPhase===3?"FASE 03 · CORREDOR TPS":currentPhase===4?"FASE 04 · PORÃO":currentPhase===5?"FASE 05 · MASMORRA":currentPhase===6?"FASE 06 · CEMITÉRIO":currentPhase===7?"FASE 07 · CHEFE DA CAVERNA":currentPhase===8?"FASE 08 · LABORATÓRIO":"FASE 09 · TRILHA TPS"}</span>
-              <h2>{currentPhase===1?"O terreno da mansão":currentPhase===2?"Dentro da mansão":currentPhase===3?"Corredor dos quartos":currentPhase===4?"Porão da mansão":currentPhase===5?"Masmorra subterrânea":currentPhase===6?"Cemitério":currentPhase===7?"Guardião da caverna":currentPhase===8?"Laboratório abandonado":"Trilha da floresta"}</h2>
-              {currentPhase===2 && <p>Explore o salão da mansão em perspectiva 2,5D e suba a escadaria até a porta superior para entrar no corredor dos quartos.</p>}
-              {currentPhase===4 && <p>Explore corredores estreitos, celas e salas de experimentos. Procure a rota até a câmara de contenção e enfrente a criatura deformada.</p>}
-              {currentPhase===5 && <p>Beat ’em up 2,5D: movimente Rick nas quatro direções enquanto o cenário avança da esquerda para a direita.</p>}
-              {currentPhase===6 && <p>Avance entre lápides, mausoléus e árvores retorcidas. Os mortos emergem do solo e a criatura formada por cadáveres aguarda no mausoléu.</p>}
-              {currentPhase===7 && <p>Entre na arena subterrânea e enfrente o Guardião da Caverna: um colosso de armadura vermelha e elmo de caveira, maior que Rick. Ataque repetidamente para esgotar sua barra de energia.</p>}
-              {currentPhase===8 && <p>Invada o laboratório abandonado do parapsicólogo Dr. Henry West. Atravesse salas de necropsia, tanques de contenção e bancadas de experimentos macabros. Enfrente as criaturas resultantes das pesquisas e o protótipo final do doutor.</p>}
-              {currentPhase===3 && <p>Avance em terceira pessoa sobre o ombro pelos quartos assombrados da mansão, usando mesas e baús como cobertura contra as emboscadas das portas.</p>}
-              {currentPhase===9 && <p>Percorra uma trilha de terra sinuosa cercada por árvores à esquerda e à direita, saltando sobre troncos caídos no caminho enquanto enfrenta monstros em terceira pessoa.</p>}
-              {currentPhase===1 ? (
-                <div className="stage-list"><span className="active">01 · Muro gosmento</span><span>02 · Bosque de árvores</span><span>03 · Frente da mansão</span></div>
-              ) : currentPhase===2 ? (
-                <div className="stage-list"><span className="active">01 · Salão principal</span><span>02 · Escadaria superior</span><span>03 · Porta do corredor</span></div>
-              ) : currentPhase===3 ? (
-                <div className="stage-list"><span className="active">01 · Quartos 01–04</span><span>02 · Quartos 05–08</span><span>03 · Suíte Principal</span></div>
-              ) : currentPhase===4 ? (
-                <div className="stage-list"><span className="active">01 · Corredores e celas</span><span>02 · Laboratórios</span><span>03 · Câmara de contenção</span></div>
-              ) : currentPhase===5 ? (
-                <div className="stage-list"><span className="active">01 · Túneis de acesso</span><span>02 · Salões subterrâneos</span><span>03 · Saída para o cemitério</span></div>
-              ) : currentPhase===6 ? (
-                <div className="stage-list"><span className="active">01 · Túmulos antigos</span><span>02 · Mausoléu</span><span>03 · Sepultura coletiva</span></div>
-              ) : currentPhase===8 ? (
-                <div className="stage-list"><span className="active">01 · Sala de necropsia</span><span>02 · Tanques de contenção</span><span>03 · Experimento de West</span></div>
-              ) : currentPhase===9 ? (
-                <div className="stage-list"><span className="active">01 · Entrada da trilha</span><span>02 · Curvas em S e troncos</span><span>03 · Portal da clareira</span></div>
-              ) : (
-                <div className="stage-list"><span className="active">01 · Arena subterrânea</span><span>02 · Guardião desperto</span><span>03 · Derrote o chefe</span></div>
-              )}
-              <div className="stat"><span>Checkpoint</span><b>{progress.checkpoint}</b></div>
-              <div className="stat"><span>Eliminações</span><b>{progress.totalKills}</b></div>
-              {currentPhase===3||currentPhase===9 ? (
-                <p className="hint">Mover/orbitar: WASD/setas · Travar mira (Z-Targeting): Z ou Tab · Trocar alvo: Q · Atirar: clique esquerdo / J · Corpo a corpo / Chute direcionado: K ou F · Trocar arma (Escopeta/Foice): V · Zoom sobre o ombro: botão direito / Shift · Recarregar: R · Pulo (pular árvores caídas) / Salto lateral: Espaço.</p>
-              ) : (
-                <>
-                  <p className="hint">Mover: WASD/setas ou joystick virtual · Soco/ataque: J · Agarrão: K · Pulo: Espaço · Pegar/arremessar objetos e partes de monstros: E ou G no teclado; no mobile, use PEGAR/ARREM. (ou ataque para arremessar). Recolher itens/armas no chão (Fase 01): pressione Seta para baixo ou S (ou E / G / PEGAR). Use os botões na tela com mouse ou toque.</p>
-                  <p className="hint">Sequência de armas: mãos → cano → facão → escopeta. A entrada da mansão leva à Fase 02; a escadaria leva à Fase 03; o corredor conduz ao porão, à masmorra, ao cemitério e ao laboratório de Dr. West.</p>
-                </>
-              )}
-            </aside>
           </section>
         </>
       )}
-      {screen==="playing"&&<footer>BUILD 0.2.0 · 9 FASES: EXPLORAÇÃO 3D, BEAT ’EM UP 2,5D E TPS</footer>}
+      {screen==="playing"&&!isFullscreen&&<footer>BUILD 0.2.0 · 11 FASES: EXPLORAÇÃO 3D, BEAT ’EM UP 2,5D, TPS E LABIRINTO</footer>}
     </main>
     </AppErrorBoundary>
   );

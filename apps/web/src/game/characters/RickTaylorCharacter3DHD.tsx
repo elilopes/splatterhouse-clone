@@ -1256,9 +1256,11 @@ function ellipsoid(
 function HeldWeaponMesh({
   id,
   muzzleRef,
+  hasFlashlight = false,
 }: {
   id: RickWeaponId;
   muzzleRef: React.RefObject<THREE.Group | null>;
+  hasFlashlight?: boolean;
 }) {
   if (id === "sickle") {
     return (
@@ -1320,6 +1322,26 @@ function HeldWeaponMesh({
         <boxGeometry args={[0.12, 0.16, 0.45]} />
         <meshStandardMaterial color="#382219" roughness={0.85} />
       </mesh>
+      {hasFlashlight && (
+        <group position={[0, -0.056, -0.52]}>
+          <mesh position={[0, 0.026, 0.04]}>
+            <boxGeometry args={[0.036, 0.055, 0.05]} />
+            <meshStandardMaterial color="#181a1f" metalness={0.82} roughness={0.3} />
+          </mesh>
+          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.026, 0.026, 0.24, 12]} />
+            <meshStandardMaterial color="#15181d" metalness={0.78} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 0, -0.125]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.036, 0.029, 0.06, 14]} />
+            <meshStandardMaterial color="#252a32" metalness={0.85} roughness={0.24} />
+          </mesh>
+          <mesh position={[0, 0, -0.157]} rotation={[0, Math.PI, 0]}>
+            <circleGeometry args={[0.031, 16]} />
+            <meshBasicMaterial color="#fff8d6" />
+          </mesh>
+        </group>
+      )}
       <group ref={muzzleRef} position={[0, 0, -0.82]} visible={false}>
         <mesh>
           <sphereGeometry args={[0.28, 12, 10]} />
@@ -1598,7 +1620,7 @@ export function RickTaylorRig({
   }, [canvasMaps, skinMat, jeansMat]);
 
   useEffect(() => {
-    const isTrans = phase === 3 || phase === 9;
+    const isTrans = phase === 3 || phase === 9 || phase === 11;
     const mats = [skinMat, jeansMat, maskMat, bootSoleMat, leatherMat, metalMat];
     for (const mat of mats) {
       if (!mat) continue;
@@ -1606,7 +1628,7 @@ export function RickTaylorRig({
       mat.opacity = isTrans ? 0.58 : 1.0;
       if (isTrans) {
         mat.emissive.set("#4ce6ff");
-        mat.emissiveIntensity = 0.75;
+        mat.emissiveIntensity = phase === 11 ? 0.38 : 0.75;
         mat.roughness = 0.22;
       } else {
         mat.emissive.set("#000000");
@@ -1737,38 +1759,39 @@ export function RickTaylorRig({
     let lElbowX = 0.72;
 
     if (activeWeapon === "shotgun") {
-      torsoRotX = 0;
-      torsoRotY = 0.1 + (motion.moving ? gait * 0.02 : 0);
-      rShoulderX = -0.18 + gait * 0.04;
-      rElbowX = Math.PI / 2 - rShoulderX;
+      const aimPitch = motion.shotgunAimPitch ?? 0;
+      const aimYaw = motion.shotgunAimYaw ?? 0;
+      torsoRotX = -aimPitch * 0.24;
+      torsoRotY = 0.08 + aimYaw + (motion.moving ? gait * 0.02 : 0);
+      rShoulderX = -0.18 + aimPitch * 0.35 + gait * 0.04;
+      rElbowX = Math.PI / 2 + aimPitch - rShoulderX - torsoRotX;
       rShoulderZ = -0.02;
-      lShoulderX = 0.56 - gait * 0.04;
-      lElbowX = 1.18 + gait * 0.04;
+      lShoulderX = 0.56 + aimPitch * 0.45 - gait * 0.04;
+      lElbowX = 1.18 - aimPitch * 0.2 + gait * 0.04;
       lShoulderZ = 0.22;
 
       if (motion.attackTime > 0) {
-        const aimPitch = motion.shotgunAimPitch ?? 0.2;
-        const aimYaw = motion.shotgunAimYaw ?? 0;
+        const firePitch = motion.shotgunAimPitch ?? 0.2;
         if (p < 0.24) {
           const aimEase = smoothstep(0, 0.2, p);
-          torsoRotY = THREE.MathUtils.lerp(0.1, aimYaw, aimEase);
-          torsoRotX = 0;
-          rShoulderX = THREE.MathUtils.lerp(-0.18, 0.26 + aimPitch * 0.45, aimEase);
-          const targetPitch = THREE.MathUtils.lerp(0, aimPitch, aimEase);
-          rElbowX = Math.PI / 2 + targetPitch - rShoulderX;
-          lShoulderX = THREE.MathUtils.lerp(0.56, 0.88 + aimPitch * 0.55, aimEase);
-          lElbowX = THREE.MathUtils.lerp(1.18, 1.02 - aimPitch * 0.25, aimEase);
+          torsoRotY = THREE.MathUtils.lerp(0.08 + aimYaw, aimYaw, aimEase);
+          torsoRotX = THREE.MathUtils.lerp(-aimPitch * 0.24, 0, aimEase);
+          rShoulderX = THREE.MathUtils.lerp(-0.18 + aimPitch * 0.35, 0.26 + firePitch * 0.45, aimEase);
+          const targetPitch = THREE.MathUtils.lerp(aimPitch, firePitch, aimEase);
+          rElbowX = Math.PI / 2 + targetPitch - rShoulderX - torsoRotX;
+          lShoulderX = THREE.MathUtils.lerp(0.56 + aimPitch * 0.45, 0.88 + firePitch * 0.55, aimEase);
+          lElbowX = THREE.MathUtils.lerp(1.18 - aimPitch * 0.2, 1.02 - firePitch * 0.25, aimEase);
         } else {
           const kick = p < 0.42 ? smoothstep(0.24, 0.32, p) : 1 - smoothstep(0.42, 0.94, p);
           const settle = 1 - smoothstep(0.52, 1.0, p);
-          torsoRotX = kick * 0.08;
-          torsoRotY = THREE.MathUtils.lerp(0.1, aimYaw, settle) - kick * 0.06;
-          const aimedShoulder = 0.26 + aimPitch * 0.45;
-          rShoulderX = THREE.MathUtils.lerp(-0.18, aimedShoulder, settle) + kick * 0.14;
-          const currentPitch = aimPitch * settle + kick * 0.12;
+          torsoRotX = THREE.MathUtils.lerp(-aimPitch * 0.24, 0, settle) + kick * 0.08;
+          torsoRotY = THREE.MathUtils.lerp(0.08 + aimYaw, aimYaw, settle) - kick * 0.06;
+          const aimedShoulder = 0.26 + firePitch * 0.45;
+          rShoulderX = THREE.MathUtils.lerp(-0.18 + aimPitch * 0.35, aimedShoulder, settle) + kick * 0.14;
+          const currentPitch = THREE.MathUtils.lerp(aimPitch, firePitch, settle) + kick * 0.12;
           rElbowX = Math.PI / 2 + currentPitch - rShoulderX - torsoRotX;
-          lShoulderX = THREE.MathUtils.lerp(0.56, 0.88 + aimPitch * 0.55, settle) + kick * 0.14;
-          lElbowX = THREE.MathUtils.lerp(1.18, 1.02 - aimPitch * 0.25, settle) - kick * 0.1;
+          lShoulderX = THREE.MathUtils.lerp(0.56 + aimPitch * 0.45, 0.88 + firePitch * 0.55, settle) + kick * 0.14;
+          lElbowX = THREE.MathUtils.lerp(1.18 - aimPitch * 0.2, 1.02 - firePitch * 0.25, settle) - kick * 0.1;
         }
       }
     } else if (activeWeapon === "pipe") {
@@ -2509,7 +2532,7 @@ const skel = skinnedUpperBody.skeleton;
           ))}
           {activeWeapon && (
             <group ref={weaponWrapRef} position={[0.03, -0.47, -0.025]}>
-              <HeldWeaponMesh id={activeWeapon} muzzleRef={muzzleRef} />
+              <HeldWeaponMesh id={activeWeapon} muzzleRef={muzzleRef} hasFlashlight={phase === 11} />
             </group>
           )}
         </group>

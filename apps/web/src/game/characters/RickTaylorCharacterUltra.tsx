@@ -463,9 +463,11 @@ function UltraSuperPunchFlame({ motion }: { motion: RickMotion }) {
 function UltraHeldWeaponMesh({
   id,
   muzzleRef,
+  hasFlashlight = false,
 }: {
   id: RickWeaponId;
   muzzleRef: React.RefObject<THREE.Group | null>;
+  hasFlashlight?: boolean;
 }) {
   // Inside WeaponSocket_RightHand: local [0, 0, -1] rotated by [PI/2, 0, PI] points forward (+Z in character space)
   // and local [0, +1, 0] points up (+Y in character space).
@@ -525,6 +527,26 @@ function UltraHeldWeaponMesh({
             <boxGeometry args={[0.12, 0.16, 0.45]} />
             <meshStandardMaterial color="#382219" roughness={0.85} />
           </mesh>
+          {hasFlashlight && (
+            <group position={[0, -0.056, -0.52]}>
+              <mesh position={[0, 0.026, 0.04]}>
+                <boxGeometry args={[0.036, 0.055, 0.05]} />
+                <meshStandardMaterial color="#181a1f" metalness={0.82} roughness={0.3} />
+              </mesh>
+              <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+                <cylinderGeometry args={[0.026, 0.026, 0.24, 12]} />
+                <meshStandardMaterial color="#15181d" metalness={0.78} roughness={0.32} />
+              </mesh>
+              <mesh position={[0, 0, -0.125]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.036, 0.029, 0.06, 14]} />
+                <meshStandardMaterial color="#252a32" metalness={0.85} roughness={0.24} />
+              </mesh>
+              <mesh position={[0, 0, -0.157]} rotation={[0, Math.PI, 0]}>
+                <circleGeometry args={[0.031, 16]} />
+                <meshBasicMaterial color="#fff8d6" />
+              </mesh>
+            </group>
+          )}
           <group ref={muzzleRef} position={[0, 0, -0.82]} visible={false}>
             <mesh>
               <sphereGeometry args={[0.28, 12, 10]} />
@@ -807,13 +829,13 @@ export default function RickTaylorCharacterUltra({
 
   useEffect(() => {
     if (!rig) return;
-    const isTrans = phase === 3 || phase === 9;
+    const isTrans = phase === 3 || phase === 9 || phase === 11;
     for (const entry of rig.materials) {
       entry.mat.transparent = isTrans;
       entry.mat.opacity = isTrans ? 0.58 : 1.0;
       if (isTrans) {
         entry.mat.emissive.set("#4ce6ff");
-        entry.mat.emissiveIntensity = 0.75;
+        entry.mat.emissiveIntensity = phase === 11 ? 0.38 : 0.75;
         entry.mat.roughness = 0.22;
       } else {
         entry.mat.emissive.copy(entry.baseEmissive);
@@ -1219,14 +1241,16 @@ export default function RickTaylorCharacterUltra({
 
     // Weapon holding & adapted strikes (Shotgun, Pipe, Machete/Sickle)
     if (!superPunchActive && activeWeapon === "shotgun") {
+      const aimPitch = motion.shotgunAimPitch ?? 0;
+      const aimYaw = motion.shotgunAimYaw ?? 0;
       let sgSpineX = 0.02;
-      let sgSpineY = -0.04;
-      let sgSpine1X = 0.02;
-      let sgSpine1Y = -0.05;
-      let sgSpine2X = 0.03;
-      let sgSpine2Y = -0.06;
-      let sgHeadX = -0.04;
-      let sgHeadY = 0.10;
+      let sgSpineY = -0.04 + aimYaw * 0.25;
+      let sgSpine1X = 0.02 - aimPitch * 0.32;
+      let sgSpine1Y = -0.05 + aimYaw * 0.32;
+      let sgSpine2X = 0.03 - aimPitch * 0.48;
+      let sgSpine2Y = -0.06 + aimYaw * 0.42;
+      let sgHeadX = -0.04 + aimPitch * 0.35;
+      let sgHeadY = 0.10 - aimYaw * 0.35;
       _poseLArmQ.copy(Q_SG_READY_L_ARM);
       _poseLForeQ.copy(Q_SG_READY_L_FORE);
       _poseRArmQ.copy(Q_SG_READY_R_ARM);
@@ -1234,17 +1258,16 @@ export default function RickTaylorCharacterUltra({
       _poseRHandQ.copy(Q_SG_READY_R_HAND);
 
       if (motion.attackTime > 0) {
-        const aimPitch = motion.shotgunAimPitch ?? 0.14;
-        const aimYaw = motion.shotgunAimYaw ?? 0;
+        const firePitch = motion.shotgunAimPitch ?? 0.14;
         if (p < 0.24) {
           const aimEase = smoothstep(0, 0.2, p);
-          sgSpineY = THREE.MathUtils.lerp(-0.04, aimYaw * 0.22, aimEase);
-          sgSpine1X = THREE.MathUtils.lerp(0.02, -aimPitch * 0.25, aimEase);
-          sgSpine1Y = THREE.MathUtils.lerp(-0.05, aimYaw * 0.30, aimEase);
-          sgSpine2X = THREE.MathUtils.lerp(0.03, -aimPitch * 0.38, aimEase);
-          sgSpine2Y = THREE.MathUtils.lerp(-0.06, aimYaw * 0.38, aimEase);
-          sgHeadX = THREE.MathUtils.lerp(-0.04, aimPitch * 0.25, aimEase);
-          sgHeadY = THREE.MathUtils.lerp(0.10, -aimYaw * 0.35, aimEase);
+          sgSpineY = THREE.MathUtils.lerp(-0.04 + aimYaw * 0.25, aimYaw * 0.22, aimEase);
+          sgSpine1X = THREE.MathUtils.lerp(0.02 - aimPitch * 0.32, -firePitch * 0.32, aimEase);
+          sgSpine1Y = THREE.MathUtils.lerp(-0.05 + aimYaw * 0.32, aimYaw * 0.30, aimEase);
+          sgSpine2X = THREE.MathUtils.lerp(0.03 - aimPitch * 0.48, -firePitch * 0.48, aimEase);
+          sgSpine2Y = THREE.MathUtils.lerp(-0.06 + aimYaw * 0.42, aimYaw * 0.38, aimEase);
+          sgHeadX = THREE.MathUtils.lerp(-0.04 + aimPitch * 0.35, firePitch * 0.35, aimEase);
+          sgHeadY = THREE.MathUtils.lerp(0.10 - aimYaw * 0.35, -aimYaw * 0.35, aimEase);
           _poseLArmQ.slerp(Q_SG_AIM_L_ARM, aimEase);
           _poseLForeQ.slerp(Q_SG_AIM_L_FORE, aimEase);
           _poseRArmQ.slerp(Q_SG_AIM_R_ARM, aimEase);
@@ -1254,13 +1277,13 @@ export default function RickTaylorCharacterUltra({
           const kick = p < 0.42 ? smoothstep(0.24, 0.32, p) : 1 - smoothstep(0.42, 0.94, p);
           const settle = 1 - smoothstep(0.52, 1.0, p);
           sgSpineX = 0.02 - kick * 0.05;
-          sgSpineY = THREE.MathUtils.lerp(-0.04, aimYaw * 0.22, settle);
-          sgSpine1X = THREE.MathUtils.lerp(0.02, -aimPitch * 0.25, settle) - kick * 0.06;
-          sgSpine1Y = THREE.MathUtils.lerp(-0.05, aimYaw * 0.30, settle);
-          sgSpine2X = THREE.MathUtils.lerp(0.03, -aimPitch * 0.38, settle) - kick * 0.10;
-          sgSpine2Y = THREE.MathUtils.lerp(-0.06, aimYaw * 0.38, settle) - kick * 0.06;
-          sgHeadX = THREE.MathUtils.lerp(-0.04, aimPitch * 0.25, settle) + kick * 0.08;
-          sgHeadY = THREE.MathUtils.lerp(0.10, -aimYaw * 0.35, settle);
+          sgSpineY = THREE.MathUtils.lerp(-0.04 + aimYaw * 0.25, aimYaw * 0.22, settle);
+          sgSpine1X = -THREE.MathUtils.lerp(aimPitch, firePitch, settle) * 0.32 + 0.02 - kick * 0.06;
+          sgSpine1Y = THREE.MathUtils.lerp(-0.05 + aimYaw * 0.32, aimYaw * 0.30, settle);
+          sgSpine2X = -THREE.MathUtils.lerp(aimPitch, firePitch, settle) * 0.48 + 0.03 - kick * 0.10;
+          sgSpine2Y = THREE.MathUtils.lerp(-0.06 + aimYaw * 0.42, aimYaw * 0.38, settle) - kick * 0.06;
+          sgHeadX = THREE.MathUtils.lerp(aimPitch, firePitch, settle) * 0.35 - 0.04 + kick * 0.08;
+          sgHeadY = 0.10 - aimYaw * 0.35;
           _poseLArmQ.slerp(Q_SG_AIM_L_ARM, settle);
           _poseLForeQ.slerp(Q_SG_AIM_L_FORE, settle);
           _poseRArmQ.slerp(Q_SG_AIM_R_ARM, settle);
@@ -2374,7 +2397,7 @@ export default function RickTaylorCharacterUltra({
                 <UltraSuperPunchFlame motion={motion} />
                 <group ref={weaponWrapRef}>
                   {activeWeapon && (
-                    <UltraHeldWeaponMesh id={activeWeapon} muzzleRef={muzzleRef} />
+                    <UltraHeldWeaponMesh id={activeWeapon} muzzleRef={muzzleRef} hasFlashlight={phase === 11} />
                   )}
                 </group>
               </>,
