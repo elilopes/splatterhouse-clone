@@ -236,15 +236,16 @@ function createMinHeap() {
   };
 }
 
-function runBoundaryGeodesic(nS, spatialCoords, adj, branchMask, targetBranch, fromBranch) {
+function runBoundaryGeodesic(nS, spatialCoords, adj, branchMask, targetBranch, fromBranches) {
   const dist = new Float32Array(nS).fill(1e9);
   const heap = createMinHeap();
+  const sourceSet = Array.isArray(fromBranches) ? new Set(fromBranches) : new Set([fromBranches]);
 
   for (let u = 0; u < nS; u++) {
     if (branchMask[u] !== targetBranch) continue;
     let touchesSource = false;
     for (const v of adj[u]) {
-      if (branchMask[v] === fromBranch) { touchesSource = true; break; }
+      if (sourceSet.has(branchMask[v])) { touchesSource = true; break; }
     }
     if (touchesSource) {
       dist[u] = 0;
@@ -320,12 +321,16 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
     const z = spatialCoords[i * 3 + 2];
     let b = -1;
     if (
-      Math.abs(x) < 0.015 &&
       (
-        (y > -0.014 && y < 0.036 && z < -0.005) ||
-        (y > -0.012 && y < 0.014 && z < 0.015) ||
-        (y >= 0.014 && y < 0.031 && z > -0.012 && z < 0.008)
-      )
+        Math.abs(x) < 0.016 &&
+        (
+          (y > -0.014 && y < 0.036 && z < -0.004) ||
+          (y > -0.012 && y < 0.016 && z < 0.016) ||
+          (y >= 0.016 && y < 0.031 && z > -0.012 && z < 0.010)
+        )
+      ) ||
+      // Upper shoulder ridge / trapezius belongs to torso/shoulder girdle, not arms
+      (Math.abs(x) < 0.024 && y > 0.016 && y < 0.041 && z < 0.010)
     ) {
       b = 0;
     } else if (
@@ -333,9 +338,9 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
       (Math.abs(x) < 0.016 && y > 0.012 && y <= 0.038 && z > 0.018)
     ) {
       b = 1;
-    } else if (x > 0.031 && y > -0.003 && y < 0.028) {
+    } else if (x > 0.031 && y > -0.003 && y < 0.026) {
       b = 2;
-    } else if (x < -0.031 && y > -0.003 && y < 0.028) {
+    } else if (x < -0.031 && y > -0.003 && y < 0.026) {
       b = 3;
     } else if (x > 0.015 && y < -0.034) {
       b = 4;
@@ -366,8 +371,8 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
   }
 
   const headGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 1, 0);
-  const leftArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 2, 0);
-  const rightArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 3, 0);
+  const leftArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 2, [0, 1]);
+  const rightArmGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 3, [0, 1]);
   const leftLegGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 4, 0);
   const rightLegGeo = runBoundaryGeodesic(nS, spatialCoords, adj, branch, 5, 0);
 
@@ -397,32 +402,46 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
     const w = new Float32Array(numBones);
 
     if (b === 0) {
-      // Torso + Permanent Hunchback arch: Hips -> Spine -> Spine1 -> Spine2 -> Neck
-      const hunchBoost = smoothstep(0.012, 0.035, y) * smoothstep(-0.008, 0.010, z) * 0.009;
+      // Torso + Permanent Hunchback arch: Hips -> Spine -> Spine1 -> Spine2
+      const hunchBoost = smoothstep(0.012, 0.035, y) * smoothstep(-0.008, 0.010, z) * 0.006;
       const arcCoord = y + hunchBoost;
-      const spineBones = [BONE_INDEX.Hips, BONE_INDEX.Spine, BONE_INDEX.Spine1, BONE_INDEX.Spine2, BONE_INDEX.Neck];
-      const spineKnots = [-0.014, 0.001, 0.016, 0.030, 0.041];
+      const spineBones = [BONE_INDEX.Hips, BONE_INDEX.Spine, BONE_INDEX.Spine1, BONE_INDEX.Spine2];
+      const spineKnots = [-0.014, 0.001, 0.016, 0.030];
       distributeOverChain(w, spineBones, spineKnots, arcCoord);
 
-      // Front collar / short neck bridge toward Neck
-      const neckBridge = smoothstep(0.001, 0.013, z) * smoothstep(0.016, 0.030, y);
+      // Front chest smoothly steps Spine1 -> Spine2 (never skipping Spine1)
+      const chestSpine1Bridge = smoothstep(-0.004, 0.008, z) * smoothstep(-0.002, 0.010, y) * (1 - smoothstep(0.010, 0.018, y));
+      if (chestSpine1Bridge > 0.001) {
+        for (let k = 0; k < numBones; k++) w[k] *= (1 - chestSpine1Bridge * 0.65);
+        w[BONE_INDEX.Spine1] += chestSpine1Bridge * 0.65;
+      }
+      const chestSpine2Bridge = smoothstep(-0.002, 0.010, z) * smoothstep(0.008, 0.022, y);
+      if (chestSpine2Bridge > 0.001) {
+        for (let k = 0; k < numBones; k++) w[k] *= (1 - chestSpine2Bridge);
+        w[BONE_INDEX.Spine2] += chestSpine2Bridge;
+      }
+
+      // Front collar / short neck bridge toward Neck (strictly within central neck width |x| < 0.013)
+      const neckWidth = 1 - smoothstep(0.006, 0.013, Math.abs(x));
+      const neckBridge = neckWidth * smoothstep(0.004, 0.016, z) * smoothstep(0.022, 0.036, y);
       if (neckBridge > 0.001) {
         for (let k = 0; k < numBones; k++) w[k] *= (1 - neckBridge);
         w[BONE_INDEX.Neck] += neckBridge;
       }
 
       // Smooth shoulder-root transition near left (+X) / right (-X) arm seams via Spine2 -> Shoulder
-      const lSpine2Bridge = smoothstep(0.010, 0.020, x) * smoothstep(0.006, 0.020, y);
-      const rSpine2Bridge = smoothstep(-0.010, -0.020, x) * smoothstep(0.006, 0.020, y);
-      const totalS2 = clamp(lSpine2Bridge + rSpine2Bridge, 0, 0.85);
+      const shoulderYBand = smoothstep(0.000, 0.014, y) * (1 - smoothstep(0.034, 0.044, y));
+      const lSpine2Bridge = smoothstep(0.008, 0.018, x) * shoulderYBand;
+      const rSpine2Bridge = smoothstep(-0.008, -0.018, x) * shoulderYBand;
+      const totalS2 = clamp(lSpine2Bridge + rSpine2Bridge, 0, 0.90);
       if (totalS2 > 0.001) {
         for (let k = 0; k < numBones; k++) w[k] *= (1 - totalS2);
         w[BONE_INDEX.Spine2] += totalS2;
       }
 
-      const lBlend = smoothstep(0.015, 0.024, x) * smoothstep(0.004, 0.018, y);
-      const rBlend = smoothstep(-0.015, -0.024, x) * smoothstep(0.004, 0.018, y);
-      const totalSh = clamp(lBlend + rBlend, 0, 0.90);
+      const lBlend = smoothstep(0.015, 0.025, x) * shoulderYBand;
+      const rBlend = smoothstep(-0.015, -0.025, x) * shoulderYBand;
+      const totalSh = clamp(lBlend + rBlend, 0, 0.92);
       if (totalSh > 0.001) {
         for (let k = 0; k < numBones; k++) w[k] *= (1 - totalSh);
         if (lBlend > 0.001) w[BONE_INDEX.LeftShoulder] += lBlend;
@@ -439,15 +458,18 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
         if (rHipBlend > 0.001) w[BONE_INDEX.RightUpLeg] += rHipBlend;
       }
     } else if (b === 1) {
-      // Short Neck -> Cohesive Head (no mouth/jaw tear so teeth/tongue/drool move cleanly on HeadAttack)
-      const gd = headGeo.dist[i] < 1e8 ? headGeo.dist[i] : 0.020;
-      const headIn = smoothstep(0.000, 0.014, gd);
-      w[BONE_INDEX.Neck] = 1 - headIn;
+      // Spine2 -> Short Neck -> Cohesive Head (bridges chest crease smoothly without Spine1 skipping)
+      const gd = headGeo.dist[i] < 1e8 ? headGeo.dist[i] : 0.025;
+      const neckIn = smoothstep(0.000, 0.008, gd);
+      const headIn = smoothstep(0.007, 0.020, gd);
+      w[BONE_INDEX.Spine2] = 1 - neckIn;
+      w[BONE_INDEX.Neck] = neckIn * (1 - headIn);
       w[BONE_INDEX.Head] = headIn;
     } else if (b === 2) {
-      // Left Arm (+X): geodesic progression along bent arm surface prevents inner-elbow bleed
+      // Left Arm (+X): finish Shoulder->Arm transition well before elbow so Shoulder never meets ForeArm/Hand
       const gd = leftArmGeo.dist[i] < 1e8 ? leftArmGeo.dist[i] : leftArmGeo.maxD;
-      const armIn = smoothstep(0.000, Math.min(0.014, lArmKnot * 0.95), gd);
+      const armEnd = Math.max(0.004, Math.min(lArmKnot * 1.35, lElbowKnot * 0.72));
+      const armIn = smoothstep(0.000, armEnd, gd);
       const armChain = new Float32Array(numBones);
       distributeOverChain(
         armChain,
@@ -460,9 +482,10 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
       w[BONE_INDEX.LeftForeArm] = armIn * armChain[BONE_INDEX.LeftForeArm];
       w[BONE_INDEX.LeftHand] = armIn * armChain[BONE_INDEX.LeftHand];
     } else if (b === 3) {
-      // Right Arm (-X): geodesic progression along bent arm surface
+      // Right Arm (-X): finish Shoulder->Arm transition well before elbow
       const gd = rightArmGeo.dist[i] < 1e8 ? rightArmGeo.dist[i] : rightArmGeo.maxD;
-      const armIn = smoothstep(0.000, Math.min(0.014, rArmKnot * 0.95), gd);
+      const armEnd = Math.max(0.004, Math.min(rArmKnot * 1.35, rElbowKnot * 0.72));
+      const armIn = smoothstep(0.000, armEnd, gd);
       const armChain = new Float32Array(numBones);
       distributeOverChain(
         armChain,
@@ -475,11 +498,13 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
       w[BONE_INDEX.RightForeArm] = armIn * armChain[BONE_INDEX.RightForeArm];
       w[BONE_INDEX.RightHand] = armIn * armChain[BONE_INDEX.RightHand];
     } else if (b === 4) {
-      // Permanently flexed Left Leg (+X, stepped BACK): knee around y=-0.0270, ankle y=-0.0435, toes z > -0.023
-      const hipIn = smoothstep(0.0, 0.014, leftLegGeo.dist[i]);
-      const wUp = 1 - smoothstep(-0.022, -0.031, y);
-      const wShin = smoothstep(-0.022, -0.031, y) * (1 - smoothstep(-0.040, -0.047, y));
-      const wFootArea = smoothstep(-0.040, -0.047, y);
+      // Permanently flexed Left Leg (+X, stepped BACK): Hips -> LeftUpLeg -> LeftLeg -> LeftFoot -> LeftToeBase
+      const lg = leftLegGeo.dist[i] < 1e8 ? leftLegGeo.dist[i] : leftLegGeo.maxD;
+      const hipIn = smoothstep(0.0, 0.010, lg);
+      const kneeReady = smoothstep(0.007, 0.015, lg);
+      const wUp = 1 - smoothstep(-0.022, -0.031, y) * kneeReady;
+      const wShin = smoothstep(-0.022, -0.031, y) * kneeReady * (1 - smoothstep(-0.040, -0.047, y));
+      const wFootArea = smoothstep(-0.040, -0.047, y) * kneeReady;
       const toeBlend = smoothstep(-0.025, -0.018, z) * smoothstep(-0.046, -0.052, y);
       w[BONE_INDEX.Hips] = (1 - hipIn) * wUp;
       w[BONE_INDEX.LeftUpLeg] = hipIn * wUp;
@@ -487,11 +512,13 @@ function computeAllWeightsTopological(nS, spatialCoords, adj) {
       w[BONE_INDEX.LeftFoot] = wFootArea * (1 - toeBlend);
       w[BONE_INDEX.LeftToeBase] = wFootArea * toeBlend;
     } else if (b === 5) {
-      // Permanently flexed Right Leg (-X, stepped FORWARD): knee around y=-0.0220, ankle y=-0.0430, toes z > +0.012
-      const hipIn = smoothstep(0.0, 0.014, rightLegGeo.dist[i]);
-      const wUp = 1 - smoothstep(-0.018, -0.027, y);
-      const wShin = smoothstep(-0.018, -0.027, y) * (1 - smoothstep(-0.039, -0.046, y));
-      const wFootArea = smoothstep(-0.039, -0.046, y);
+      // Permanently flexed Right Leg (-X, stepped FORWARD): Hips -> RightUpLeg -> RightLeg -> RightFoot -> RightToeBase
+      const lg = rightLegGeo.dist[i] < 1e8 ? rightLegGeo.dist[i] : rightLegGeo.maxD;
+      const hipIn = smoothstep(0.0, 0.010, lg);
+      const kneeReady = smoothstep(0.007, 0.015, lg);
+      const wUp = 1 - smoothstep(-0.018, -0.027, y) * kneeReady;
+      const wShin = smoothstep(-0.018, -0.027, y) * kneeReady * (1 - smoothstep(-0.039, -0.046, y));
+      const wFootArea = smoothstep(-0.039, -0.046, y) * kneeReady;
       const toeBlend = smoothstep(0.010, 0.018, z) * smoothstep(-0.046, -0.052, y);
       w[BONE_INDEX.Hips] = (1 - hipIn) * wUp;
       w[BONE_INDEX.RightUpLeg] = hipIn * wUp;
@@ -1256,7 +1283,7 @@ async function main() {
   const curWeights = computeAllWeightsTopological(numUnique, spatialCoords, adj);
 
   // Topology-aware inverse-edge-length Laplacian smoothing (never jumps across air gaps)
-  const SMOOTH_ITERS = 150;
+  const SMOOTH_ITERS = 95;
   const LAMBDA = 0.65;
   const accum = new Float32Array(numUnique * numBones);
   const weightSum = new Float32Array(numUnique);
@@ -1300,31 +1327,24 @@ async function main() {
     }
   }
 
-  const pruneTop4 = (buf) => {
-    for (let s = 0; s < numUnique; s++) {
-      const off = s * numBones;
-      const pairs = [];
-      for (let b = 0; b < numBones; b++) {
-        const val = buf[off + b];
-        if (val > 0.0001) pairs.push([b, val]);
-        buf[off + b] = 0;
-      }
-      if (pairs.length === 0) {
-        buf[off] = 1;
-        continue;
-      }
-      pairs.sort((a, b) => b[1] - a[1]);
-      const top = pairs.slice(0, 4);
-      const total = top.reduce((sum, p) => sum + p[1], 0);
-      for (const [b, v] of top) buf[off + b] = v / total;
+  const normalizeFull = (buf, s) => {
+    const off = s * numBones;
+    let total = 0;
+    for (let b = 0; b < numBones; b++) {
+      if (buf[off + b] < 1e-5) buf[off + b] = 0;
+      total += buf[off + b];
+    }
+    if (total <= 1e-6) {
+      buf[off] = 1;
+    } else {
+      for (let b = 0; b < numBones; b++) buf[off + b] /= total;
     }
   };
-
-  pruneTop4(curWeights);
+  for (let s = 0; s < numUnique; s++) normalizeFull(curWeights, s);
 
   const { locals, invBinds } = buildRestMatrices();
 
-  // Adaptive stretch-aware relaxation pass over extreme poses to eliminate pinching/bad joints/UV stretching
+  // Adaptive stretch-aware relaxation pass over extreme poses (keep full weights during relax to prevent top-4 boundary chatter)
   const relaxSkinMats = Object.values(getTestPoses()).map((p) => evaluatePose(p, invBinds).skinMats);
   const defBufs = relaxSkinMats.map(() => new Float32Array(numUnique * 3));
   const hotDeg = new Float32Array(numUnique);
@@ -1333,7 +1353,7 @@ async function main() {
   let activeEdges = Array.from({ length: edgeU.length }, (_, i) => i);
   const prevChanged = new Uint8Array(numUnique).fill(1);
 
-  for (let round = 0; round < 55; round++) {
+  for (let round = 0; round < 60; round++) {
     hotMask.fill(0);
     let hotEdges = 0;
     for (let pi = 0; pi < relaxSkinMats.length; pi++) {
@@ -1365,9 +1385,30 @@ async function main() {
           defBuf[u * 3 + 2] - defBuf[v * 3 + 2]
         );
         const ratio = dLen / rLen;
-        if (ratio > 1.42 || ratio < 0.58) {
+        if (ratio > 1.32 || ratio < 0.68) {
           hotMask[u] = 1;
           hotMask[v] = 1;
+          hotEdges++;
+        }
+      }
+      for (let f = 0; f < numFaces; f += 2) {
+        const a = vertToSpatial[indices[f * 3]], b = vertToSpatial[indices[f * 3 + 1]], c = vertToSpatial[indices[f * 3 + 2]];
+        if (a === b || b === c || c === a) continue;
+        const rA = triArea3D(
+          spatialCoords[a * 3], spatialCoords[a * 3 + 1], spatialCoords[a * 3 + 2],
+          spatialCoords[b * 3], spatialCoords[b * 3 + 1], spatialCoords[b * 3 + 2],
+          spatialCoords[c * 3], spatialCoords[c * 3 + 1], spatialCoords[c * 3 + 2]
+        );
+        if (rA < 1e-11) continue;
+        const dA = triArea3D(
+          defBuf[a * 3], defBuf[a * 3 + 1], defBuf[a * 3 + 2],
+          defBuf[b * 3], defBuf[b * 3 + 1], defBuf[b * 3 + 2],
+          defBuf[c * 3], defBuf[c * 3 + 1], defBuf[c * 3 + 2]
+        );
+        if (dA / rA < 0.25) {
+          hotMask[a] = 1;
+          hotMask[b] = 1;
+          hotMask[c] = 1;
           hotEdges++;
         }
       }
@@ -1384,7 +1425,7 @@ async function main() {
         frontier.push(s);
       }
     }
-    for (let ring = 0; ring < 3; ring++) {
+    for (let ring = 0; ring < 5; ring++) {
       const nextFrontier = [];
       for (let fi = 0; fi < frontier.length; fi++) {
         const u = frontier[fi];
@@ -1405,7 +1446,7 @@ async function main() {
     }
     activeEdges = patchEdges;
 
-    for (let sub = 0; sub < 5; sub++) {
+    for (let sub = 0; sub < 4; sub++) {
       accum.fill(0);
       hotDeg.fill(0);
       for (let pi = 0; pi < patchEdges.length; pi++) {
@@ -1432,21 +1473,172 @@ async function main() {
     prevChanged.fill(0);
     for (let s = 0; s < numUnique; s++) {
       if (!patchMask[s]) continue;
-      const off = s * numBones;
-      const pairs = [];
+      normalizeFull(curWeights, s);
+      prevChanged[s] = 1;
+    }
+  }
+
+  // Prune to Top-4 per vertex first, then polish any remaining Top-4 quantization seams/pinches using Top-3 unified local weights
+  const pruneToTopK = (buf, s, maxK) => {
+    const off = s * numBones;
+    const pairs = [];
+    for (let b = 0; b < numBones; b++) {
+      const val = buf[off + b];
+      if (val > 1e-5) pairs.push([b, val]);
+      buf[off + b] = 0;
+    }
+    if (pairs.length === 0) {
+      buf[off] = 1;
+      return;
+    }
+    pairs.sort((a, b) => b[1] - a[1]);
+    const top = pairs.slice(0, maxK);
+    const total = top.reduce((sum, p) => sum + p[1], 0);
+    for (const [b, v] of top) buf[off + b] = v / total;
+  };
+  for (let s = 0; s < numUnique; s++) pruneToTopK(curWeights, s, 4);
+
+  // Post-prune polish pass on the actual quantized 4-bone weights
+  prevChanged.fill(1);
+  patchMask.fill(0);
+  activeEdges = Array.from({ length: edgeU.length }, (_, i) => i);
+  const hotEdgeList = [];
+  for (let round = 0; round < 48; round++) {
+    hotMask.fill(0);
+    hotEdgeList.length = 0;
+    let hotEdges = 0;
+    for (let pi = 0; pi < relaxSkinMats.length; pi++) {
+      const skinMats = relaxSkinMats[pi];
+      const defBuf = defBufs[pi];
+      for (let s = 0; s < numUnique; s++) {
+        if (!prevChanged[s]) continue;
+        const x = spatialCoords[s * 3], y = spatialCoords[s * 3 + 1], z = spatialCoords[s * 3 + 2];
+        const off = s * numBones;
+        let ox = 0, oy = 0, oz = 0;
+        for (let b = 0; b < numBones; b++) {
+          const wk = curWeights[off + b];
+          if (wk <= 0) continue;
+          const m = skinMats[b];
+          ox += wk * (m[0] * x + m[4] * y + m[8] * z + m[12]);
+          oy += wk * (m[1] * x + m[5] * y + m[9] * z + m[13]);
+          oz += wk * (m[2] * x + m[6] * y + m[10] * z + m[14]);
+        }
+        defBuf[s * 3] = ox; defBuf[s * 3 + 1] = oy; defBuf[s * 3 + 2] = oz;
+      }
+      for (let ai = 0; ai < activeEdges.length; ai++) {
+        const e = activeEdges[ai];
+        const rLen = edgeR[e];
+        if (rLen < 1e-6) continue;
+        const u = edgeU[e], v = edgeV[e];
+        const dLen = Math.hypot(
+          defBuf[u * 3] - defBuf[v * 3],
+          defBuf[u * 3 + 1] - defBuf[v * 3 + 1],
+          defBuf[u * 3 + 2] - defBuf[v * 3 + 2]
+        );
+        const ratio = dLen / rLen;
+        if (ratio > 1.28 || ratio < 0.72) {
+          hotMask[u] = 1;
+          hotMask[v] = 1;
+          hotEdgeList.push(e);
+          hotEdges++;
+        }
+      }
+      for (let f = 0; f < numFaces; f += 2) {
+        const a = vertToSpatial[indices[f * 3]], b = vertToSpatial[indices[f * 3 + 1]], c = vertToSpatial[indices[f * 3 + 2]];
+        if (a === b || b === c || c === a) continue;
+        const rA = triArea3D(
+          spatialCoords[a * 3], spatialCoords[a * 3 + 1], spatialCoords[a * 3 + 2],
+          spatialCoords[b * 3], spatialCoords[b * 3 + 1], spatialCoords[b * 3 + 2],
+          spatialCoords[c * 3], spatialCoords[c * 3 + 1], spatialCoords[c * 3 + 2]
+        );
+        if (rA < 1e-11) continue;
+        const dA = triArea3D(
+          defBuf[a * 3], defBuf[a * 3 + 1], defBuf[a * 3 + 2],
+          defBuf[b * 3], defBuf[b * 3 + 1], defBuf[b * 3 + 2],
+          defBuf[c * 3], defBuf[c * 3 + 1], defBuf[c * 3 + 2]
+        );
+        if (dA / rA < 0.28) {
+          hotMask[a] = 1;
+          hotMask[b] = 1;
+          hotMask[c] = 1;
+          hotEdges++;
+        }
+      }
+    }
+    if (hotEdges === 0) {
+      console.log(`[RigMonstro07] Polimento Top-4 convergiu na rodada ${round}.`);
+      break;
+    }
+
+    // Eliminate non-shared minor bone tails (< 0.14) across hot edges so neighbors share the exact same bone subset
+    for (let hi = 0; hi < hotEdgeList.length; hi++) {
+      const e = hotEdgeList[hi];
+      const u = edgeU[e], v = edgeV[e];
+      const uOff = u * numBones, vOff = v * numBones;
       for (let b = 0; b < numBones; b++) {
-        const val = curWeights[off + b];
-        if (val > 0.0001) pairs.push([b, val]);
-        curWeights[off + b] = 0;
+        const wu = curWeights[uOff + b], wv = curWeights[vOff + b];
+        if (wu > 0 && wv === 0 && wu < 0.14) curWeights[uOff + b] = 0;
+        if (wv > 0 && wu === 0 && wv < 0.14) curWeights[vOff + b] = 0;
       }
-      if (pairs.length === 0) {
-        curWeights[off] = 1;
-      } else {
-        pairs.sort((a, b) => b[1] - a[1]);
-        const top = pairs.slice(0, 4);
-        const total = top.reduce((sum, p) => sum + p[1], 0);
-        for (const [b, v] of top) curWeights[off + b] = v / total;
+      normalizeFull(curWeights, u);
+      normalizeFull(curWeights, v);
+    }
+
+    let frontier = [];
+    for (let s = 0; s < numUnique; s++) {
+      if (hotMask[s]) {
+        patchMask[s] = 1;
+        frontier.push(s);
       }
+    }
+    for (let ring = 0; ring < 4; ring++) {
+      const nextFrontier = [];
+      for (let fi = 0; fi < frontier.length; fi++) {
+        const u = frontier[fi];
+        for (const v of adj[u]) {
+          if (!patchMask[v]) {
+            patchMask[v] = 1;
+            nextFrontier.push(v);
+          }
+        }
+      }
+      frontier = nextFrontier;
+    }
+    const patchEdges = [];
+    for (let e = 0; e < edgeU.length; e++) {
+      const u = edgeU[e], v = edgeV[e];
+      if (patchMask[u] || patchMask[v]) patchEdges.push(e);
+    }
+    activeEdges = patchEdges;
+
+    for (let sub = 0; sub < 4; sub++) {
+      accum.fill(0);
+      hotDeg.fill(0);
+      for (let pi = 0; pi < patchEdges.length; pi++) {
+        const e = patchEdges[pi];
+        const u = edgeU[e], v = edgeV[e];
+        const uOff = u * numBones, vOff = v * numBones;
+        for (let b = 0; b < numBones; b++) {
+          accum[uOff + b] += curWeights[vOff + b];
+          accum[vOff + b] += curWeights[uOff + b];
+        }
+        hotDeg[u] += 1;
+        hotDeg[v] += 1;
+      }
+      for (let s = 0; s < numUnique; s++) {
+        if (!patchMask[s] || hotDeg[s] <= 0) continue;
+        const off = s * numBones;
+        const invD = 1.0 / hotDeg[s];
+        for (let b = 0; b < numBones; b++) {
+          curWeights[off + b] = curWeights[off + b] * 0.45 + accum[off + b] * invD * 0.55;
+        }
+      }
+    }
+
+    prevChanged.fill(0);
+    for (let s = 0; s < numUnique; s++) {
+      if (!patchMask[s]) continue;
+      pruneToTopK(curWeights, s, 4);
       prevChanged[s] = 1;
     }
   }
