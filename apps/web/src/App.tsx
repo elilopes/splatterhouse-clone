@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import type { GraphicsQuality } from "./game/GameView";
 import {
   DEFAULT_KEY_BINDINGS,
@@ -147,6 +147,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("title");
   const [selectedStartStage, setSelectedStartStage] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11>(1);
   const [launchingStage, setLaunchingStage] = useState<number | null>(null);
+  const [stageLaunchLoading, setStageLaunchLoading] = useState(false);
+  const [launchCardStyle, setLaunchCardStyle] = useState<CSSProperties | undefined>(undefined);
   const [currentPhase, setCurrentPhase] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11>(1);
   const [phase3Cleared, setPhase3Cleared] = useState(false);
   const [rickDead,setRickDead] = useState(false);
@@ -225,9 +227,22 @@ export default function App() {
     try { const result=await signInGuest(); await cloudSave(result.user.uid,progress); setMessage("Visitante autenticado e progresso sincronizado."); }
     catch(error){setMessage(error instanceof Error?error.message:"Falha na autenticação visitante.");}
   }
-  function startGame(stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 = selectedStartStage){
+  function startGame(stage: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 = selectedStartStage, card?: HTMLButtonElement){
     if(launchingStage!==null)return;
+    if(card){
+      const rect=card.getBoundingClientRect();
+      setLaunchCardStyle({
+        position:"fixed",left:rect.left,top:rect.top,width:rect.width,height:rect.height,
+        margin:0,zIndex:30,
+        "--launch-x":`${window.innerWidth/2-rect.left-rect.width/2}px`,
+        "--launch-y":`${window.innerHeight/2-rect.top-rect.height/2}px`,
+      } as CSSProperties);
+    } else {
+      setLaunchCardStyle(undefined);
+    }
+    setStageLaunchLoading(false);
     setLaunchingStage(stage);
+    window.setTimeout(()=>setStageLaunchLoading(true),860);
     window.setTimeout(()=>{
       setSelectedStartStage(stage);
       setCurrentPhase(stage);
@@ -241,8 +256,10 @@ export default function App() {
       setGameRunId(id=>id+1);
       setScreen("playing");
       setLaunchingStage(null);
+      setStageLaunchLoading(false);
+      setLaunchCardStyle(undefined);
       window.scrollTo(0, 0);
-    },860);
+    },1360);
   }
 
   function exitToTitle() {
@@ -293,7 +310,7 @@ export default function App() {
       {screen === "title" ? (
         <section className="title-menu">
           <div className="title-atmosphere" aria-hidden="true" />
-          {launchingStage!==null&&<div className="stage-launch-overlay" role="status" aria-live="polite"><span>Carregando fase...</span></div>}
+          {stageLaunchLoading&&<div className="stage-launch-overlay" role="status" aria-live="polite"><span>Carregando fase...</span></div>}
           <div className="title-content">
             <span className="eyebrow">UM PESADELO ESTÁ APENAS COMEÇANDO</span>
             <p className="title-tagline">Ele foi ao inferno por amor</p>
@@ -332,17 +349,17 @@ export default function App() {
                 <p>Escolha qualquer fase para iniciar diretamente. A progressão entre fases continua ativa durante a campanha.</p>
               </div>
               <div className="direct-stage-grid">
-                <button className={`direct-stage-card${selectedStartStage===1?" selected":""}${launchingStage===1?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(1)}><span className="direct-stage-number">01</span><strong>Exterior da mansão</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===2?" selected":""}${launchingStage===2?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(2)}><span className="direct-stage-number">02</span><strong>Salão da mansão</strong><small>Arena · 2,5D</small><em>INICIAR FASE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===3?" selected":""}${launchingStage===3?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(3)}><span className="direct-stage-number">03</span><strong>Corredor dos quartos</strong><small>Combate · TPS</small><em>INICIAR FASE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===4?" selected":""}${launchingStage===4?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(4)}><span className="direct-stage-number">04</span><strong>Porão da mansão</strong><small>Exploração e combate · 3D</small><em>INICIAR FASE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===5?" selected":""}${launchingStage===5?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(5)}><span className="direct-stage-number">05</span><strong>Masmorra subterrânea</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===6?" selected":""}${launchingStage===6?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(6)}><span className="direct-stage-number">06</span><strong>Cemitério</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===7?" selected":""}${launchingStage===7?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(7)}><span className="direct-stage-number">07</span><strong>Guardião da caverna</strong><small>Arena de chefe · 2,5D</small><em>ENFRENTAR CHEFE</em></button>
-                <button className={`direct-stage-card${selectedStartStage===8?" selected":""}${launchingStage===8?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(8)}><span className="direct-stage-number">08</span><strong>Laboratório abandonado</strong><small>Dr. Henry West · Horror científico</small><em>INVADIR LABORATÓRIO</em></button>
-                <button className={`direct-stage-card${selectedStartStage===9?" selected":""}${launchingStage===9?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(9)}><span className="direct-stage-number">09</span><strong>Trilha da floresta</strong><small>Combate · TPS</small><em>EXPLORAR FLORESTA</em></button>
-                <button className={`direct-stage-card${selectedStartStage===10?" selected":""}${launchingStage===10?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(10)}><span className="direct-stage-number">10</span><strong>Labirinto da mansão</strong><small>15 cômodos · Minimapa · Point &amp; Click</small><em>ENTRAR NO LABIRINTO</em></button>
-                <button className={`direct-stage-card${selectedStartStage===11?" selected":""}${launchingStage===11?" launching":""}`} disabled={launchingStage!==null} onClick={()=>startGame(11)}><span className="direct-stage-number">11</span><strong>Corredor sombrio</strong><small>TPS · Lanterna na escopeta</small><em>ENTRAR NO ESCURO</em></button>
+                <button className={`direct-stage-card${selectedStartStage===1?" selected":""}${launchingStage===1?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(1,event.currentTarget)} style={launchingStage===1?launchCardStyle:undefined}><span className="direct-stage-number">01</span><strong>Exterior da mansão</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===2?" selected":""}${launchingStage===2?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(2,event.currentTarget)} style={launchingStage===2?launchCardStyle:undefined}><span className="direct-stage-number">02</span><strong>Salão da mansão</strong><small>Arena · 2,5D</small><em>INICIAR FASE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===3?" selected":""}${launchingStage===3?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(3,event.currentTarget)} style={launchingStage===3?launchCardStyle:undefined}><span className="direct-stage-number">03</span><strong>Corredor dos quartos</strong><small>Combate · TPS</small><em>INICIAR FASE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===4?" selected":""}${launchingStage===4?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(4,event.currentTarget)} style={launchingStage===4?launchCardStyle:undefined}><span className="direct-stage-number">04</span><strong>Porão da mansão</strong><small>Exploração e combate · 3D</small><em>INICIAR FASE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===5?" selected":""}${launchingStage===5?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(5,event.currentTarget)} style={launchingStage===5?launchCardStyle:undefined}><span className="direct-stage-number">05</span><strong>Masmorra subterrânea</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===6?" selected":""}${launchingStage===6?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(6,event.currentTarget)} style={launchingStage===6?launchCardStyle:undefined}><span className="direct-stage-number">06</span><strong>Cemitério</strong><small>Beat ’em up · 2,5D</small><em>INICIAR FASE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===7?" selected":""}${launchingStage===7?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(7,event.currentTarget)} style={launchingStage===7?launchCardStyle:undefined}><span className="direct-stage-number">07</span><strong>Guardião da caverna</strong><small>Arena de chefe · 2,5D</small><em>ENFRENTAR CHEFE</em></button>
+                <button className={`direct-stage-card${selectedStartStage===8?" selected":""}${launchingStage===8?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(8,event.currentTarget)} style={launchingStage===8?launchCardStyle:undefined}><span className="direct-stage-number">08</span><strong>Laboratório abandonado</strong><small>Dr. Henry West · Horror científico</small><em>INVADIR LABORATÓRIO</em></button>
+                <button className={`direct-stage-card${selectedStartStage===9?" selected":""}${launchingStage===9?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(9,event.currentTarget)} style={launchingStage===9?launchCardStyle:undefined}><span className="direct-stage-number">09</span><strong>Trilha da floresta</strong><small>Combate · TPS</small><em>EXPLORAR FLORESTA</em></button>
+                <button className={`direct-stage-card${selectedStartStage===10?" selected":""}${launchingStage===10?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(10,event.currentTarget)} style={launchingStage===10?launchCardStyle:undefined}><span className="direct-stage-number">10</span><strong>Labirinto da mansão</strong><small>15 cômodos · Minimapa · Point &amp; Click</small><em>ENTRAR NO LABIRINTO</em></button>
+                <button className={`direct-stage-card${selectedStartStage===11?" selected":""}${launchingStage===11?" launching":""}`} disabled={launchingStage!==null} onClick={event=>startGame(11,event.currentTarget)} style={launchingStage===11?launchCardStyle:undefined}><span className="direct-stage-number">11</span><strong>Corredor sombrio</strong><small>TPS · Lanterna na escopeta</small><em>ENTRAR NO ESCURO</em></button>
               </div>
             </section>
             <div className="title-account">
