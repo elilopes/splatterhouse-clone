@@ -243,13 +243,15 @@
   .maze-minimap{top:96px;left:7px;width:110px;height:110px;border-width:1.5px}
   .maze-minimap-caption{bottom:4px;font-size:8px;padding:1px 5px}
 }
-/* Direct stage launch: spin and zoom the selected card before entering the scene. */
+/* The selected card lifts out of the grid, spins to the viewport center,
+   reaches exactly 2x its original size, then fades before the loading screen. */
 @keyframes stageCardLaunch {
-  0% { transform: perspective(700px) scale(1) rotateY(0deg) rotateZ(0deg); opacity:1; filter:brightness(1); }
-  42% { transform: perspective(700px) scale(1.22) rotateY(180deg) rotateZ(8deg); opacity:1; filter:brightness(1.55); }
-  100% { transform: perspective(700px) scale(1.72) rotateY(360deg) rotateZ(0deg); opacity:0; filter:brightness(2); }
+  0% { transform: perspective(900px) translate(0,0) scale(1) rotateY(0deg) rotateZ(0deg); opacity:1; filter:brightness(1); }
+  38% { transform: perspective(900px) translate(calc(var(--launch-x) * .48),calc(var(--launch-y) * .48)) scale(1.48) rotateY(180deg) rotateZ(7deg); opacity:1; filter:brightness(1.5); }
+  78% { transform: perspective(900px) translate(var(--launch-x),var(--launch-y)) scale(2) rotateY(330deg) rotateZ(0deg); opacity:1; filter:brightness(1.8); }
+  100% { transform: perspective(900px) translate(var(--launch-x),var(--launch-y)) scale(2) rotateY(360deg) rotateZ(0deg); opacity:0; filter:brightness(2); }
 }
-.direct-stage-card.launching { z-index:12; transform-origin:center; animation:stageCardLaunch 860ms cubic-bezier(.18,.72,.18,1) forwards; pointer-events:none; }
-.stage-launch-overlay { position:fixed; inset:0; z-index:20; display:grid; place-items:center; background:rgba(0,0,0,.48); pointer-events:none; }
+.direct-stage-card.launching { box-sizing:border-box; z-index:30; transform-origin:center center; animation:stageCardLaunch 860ms cubic-bezier(.18,.72,.18,1) both; pointer-events:none; }
+.stage-launch-overlay { position:fixed; inset:0; z-index:40; display:grid; place-items:center; background:rgba(0,0,0,.82); pointer-events:none; }
 .stage-launch-overlay span { padding:14px 22px; border:1px solid #a92d35; background:rgba(8,8,11,.88); color:#ff4650; font-size:clamp(18px,3vw,30px); font-weight:950; letter-spacing:.14em; text-transform:uppercase; text-shadow:0 0 14px rgba(255,46,58,.72),0 2px 8px #000; animation:blinkPhaseLoading .75s ease-in-out infinite; }
-@media(prefers-reduced-motion:reduce) { .direct-stage-card.launching { animation-duration:1ms; } }
+@media(prefers-reduced-motion:reduce) { .direct-stage-card.launching { animation-duration:860ms; animation-timing-function:linear; } }
