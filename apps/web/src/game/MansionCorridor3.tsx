@@ -63,7 +63,7 @@ const DARK_FLICKER_BEAM_INDICES = new Set([2, 6, 10, 12]);
 export function getCorridorRoomAt(x: number, z: number): CorridorDoorSpec | null {
   if (Math.abs(x) <= 6.25) return null;
   for (const door of CORRIDOR_DOORS) {
-    if (Math.sign(x) === door.side && Math.abs(z - door.z) <= 1.85) {
+    if (Math.sign(x) === door.side && Math.abs(z - door.z) <= 3.9) {
       return door;
     }
   }
@@ -90,13 +90,13 @@ export function isPhase11Walkable(
     if (absX >= 5.95 && absX <= 7.05 && Math.abs(z - door.z) <= 0.56) {
       return true;
     }
-    if (absX >= 6.95 && absX <= 9.42 && Math.abs(z - door.z) <= 1.56) {
+    if (absX >= 6.95 && absX <= 13.05 && Math.abs(z - door.z) <= 3.72) {
       const hitsBed =
-        Math.abs(x - door.side * 8.83) < 0.82 + margin * 0.6 &&
-        Math.abs(z - (door.z + 0.65)) < 0.58 + margin * 0.6;
+        Math.abs(x - door.side * 10.9) < 1.48 + margin * 0.6 &&
+        Math.abs(z - (door.z + 1.0)) < 0.98 + margin * 0.6;
       const hitsNightstand =
-        Math.abs(x - door.side * 9.0) < 0.28 + margin * 0.6 &&
-        Math.abs(z - (door.z - 0.72)) < 0.28 + margin * 0.6;
+        Math.abs(x - door.side * 12.35) < 0.28 + margin * 0.6 &&
+        Math.abs(z - (door.z - 1.95)) < 0.28 + margin * 0.6;
       return !hitsBed && !hitsNightstand;
     }
   }
@@ -419,7 +419,7 @@ export function MansionCorridor3({
       {/* 8 Bedroom Doors (4 left, 4 right) + interior furnished bedroom alcoves */}
       {CORRIDOR_DOORS.map((door) => {
         const doorX = door.side * 6.51;
-        const roomX = door.side * 8.28;
+        const roomX = door.side * 9.9;
         return (
           <group key={`bedroom-door-${door.id}`}>
             {/* Door frame architrave */}
@@ -464,39 +464,39 @@ export function MansionCorridor3({
             <group position={[roomX, 0, door.z]}>
               {/* Bedroom floor */}
               <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.015, 0]} material={mats.roomFloor} receiveShadow>
-                <planeGeometry args={[3.5, 4.1]} />
+                <planeGeometry args={[7.0, 8.2]} />
               </mesh>
               {/* Bedroom ceiling */}
               <mesh position={[0, 4.28, 0]} material={mats.ceiling}>
-                <boxGeometry args={[3.55, 0.2, 4.2]} />
+                <boxGeometry args={[7.1, 0.2, 8.3]} />
               </mesh>
               {/* Bedroom rear wall & side walls */}
-              <mesh position={[door.side * 1.65, 2.1, 0]} material={mats.roomWall} receiveShadow>
-                <boxGeometry args={[0.25, 4.2, 4.1]} />
+              <mesh position={[door.side * 3.35, 2.1, 0]} material={mats.roomWall} receiveShadow>
+                <boxGeometry args={[0.25, 4.2, 8.2]} />
               </mesh>
-              {[-2.0, 2.0].map((sz) => (
+              {[-4.0, 4.0].map((sz) => (
                 <mesh key={`rside-${sz}`} position={[0, 2.1, sz]} material={mats.roomWall} receiveShadow>
-                  <boxGeometry args={[3.4, 4.2, 0.22]} />
+                  <boxGeometry args={[6.9, 4.2, 0.22]} />
                 </mesh>
               ))}
               {/* Eerie moonlight bedroom window */}
-              <mesh position={[door.side * 1.48, 2.15, 0]} material={mats.windowGlow}>
+              <mesh position={[door.side * 3.18, 2.15, 0]} material={mats.windowGlow}>
                 <boxGeometry args={[0.08, 1.55, 1.15]} />
               </mesh>
               {/* Wooden bed silhouette + crimson bedspread */}
-              <group position={[door.side * 0.55, 0, 0.65]}>
+              <group position={[door.side * 1.0, 0, 1.0]}>
                 <mesh position={[0, 0.34, 0]} material={mats.floorPlank} castShadow receiveShadow>
-                  <boxGeometry args={[1.65, 0.36, 1.15]} />
+                  <boxGeometry args={[2.7, 0.36, 1.8]} />
                 </mesh>
                 <mesh position={[0, 0.56, 0]} material={mats.bedSpread} castShadow receiveShadow>
-                  <boxGeometry args={[1.56, 0.16, 1.06]} />
+                  <boxGeometry args={[2.56, 0.16, 1.68]} />
                 </mesh>
-                <mesh position={[door.side * 0.72, 0.72, 0]} material={mats.endWall} castShadow receiveShadow>
-                  <boxGeometry args={[0.14, 0.95, 1.18]} />
+                <mesh position={[door.side * 1.08, 0.72, 0]} material={mats.endWall} castShadow receiveShadow>
+                  <boxGeometry args={[0.14, 0.95, 1.82]} />
                 </mesh>
               </group>
               {/* Nightstand */}
-              <mesh position={[door.side * 0.72, 0.35, -0.72]} material={mats.floorPlank} castShadow receiveShadow>
+              <mesh position={[door.side * 2.45, 0.35, -1.95]} material={mats.floorPlank} castShadow receiveShadow>
                 <boxGeometry args={[0.56, 0.7, 0.56]} />
               </mesh>
             </group>

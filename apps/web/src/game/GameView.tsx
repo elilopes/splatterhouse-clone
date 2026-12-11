@@ -70,7 +70,7 @@ type Props = {
 };
 type WeaponId = "sickle" | "pipe" | "machete" | "shotgun";
 type EnemyKind = "crawler" | "brute" | "spitter";
-type BodyState = "alive" | "treeDrop" | "wallFlying" | "wallStuck" | "falling" | "fallen" | "macheteFalling" | "macheteMelting" | "grabLift" | "grabThrown" | "grabFallen" | "grabMelting" | "grabInvertLift" | "grabInvertSlam" | "grabInvertFallen" | "pipeSlam" | "gone";
+type BodyState = "alive" | "treeDrop" | "wallFlying" | "wallStuck" | "falling" | "fallen" | "slimeMelting" | "macheteFalling" | "macheteMelting" | "grabLift" | "grabThrown" | "grabFallen" | "grabMelting" | "grabInvertLift" | "grabInvertSlam" | "grabInvertFallen" | "pipeSlam" | "gone";
 type EnemyState = {
   id:number; x:number; y:number; z:number; health:number; alive:boolean; kind:EnemyKind;
   knocked:number; vx:number; vy:number; vz:number; fall:number; animation:number;
@@ -238,6 +238,33 @@ function FleshyWall() {
       <circleGeometry args={[0.68,16]}/>
       <meshStandardMaterial color="#4e060e" roughness={0.24}/>
     </mesh>
+  </group>;
+}
+
+
+function UltraDeathSlime({x,z}:{x:number;z:number}) {
+  const root=useRef<THREE.Group>(null);
+  const elapsed=useRef(0);
+  const material=useMemo(()=>new THREE.MeshPhysicalMaterial({
+    color:"#67d51c",emissive:"#1f6b08",emissiveIntensity:0.16,
+    roughness:0.14,metalness:0.02,clearcoat:1,clearcoatRoughness:0.08,
+    transparent:true,opacity:0.96,depthWrite:false
+  }),[]);
+  useEffect(()=>()=>material.dispose(),[material]);
+  useFrame((_,rawDt)=>{
+    const node=root.current;
+    if(!node)return;
+    elapsed.current=Math.min(1.45,elapsed.current+Math.min(rawDt,0.05));
+    const p=THREE.MathUtils.clamp(elapsed.current/1.45,0,1);
+    const spread=0.45+0.95*Math.sin(Math.min(1,p*1.25)*Math.PI*0.5);
+    node.scale.set(spread,Math.max(0.015,1-p)*0.12,spread*0.76);
+    node.position.y=0.018-p*0.018;
+    material.opacity=0.96*(1-p);
+  });
+  return <group ref={root} position={[x,0.018,z]}>
+    <mesh material={material} scale={[1.55,1,1.08]} castShadow><sphereGeometry args={[1,24,16]}/></mesh>
+    <mesh material={material} position={[-0.72,0.015,0.12]} scale={[0.72,0.82,0.7]}><sphereGeometry args={[1,18,12]}/></mesh>
+    <mesh material={material} position={[0.68,0.012,-0.08]} scale={[0.64,0.72,0.62]}><sphereGeometry args={[1,18,12]}/></mesh>
   </group>;
 }
 
@@ -1732,6 +1759,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     if(!enemy.alive)return;
     if(enemy.boss)onBossHealth(0,100);
     enemy.alive=false;
+    enemy.bodyState="falling";
+    enemy.grabTimer=0;
+    enemy.knocked=Math.max(enemy.knocked,0.65);
     addBloodPool(enemy.x,enemy.z,0.9);
     onKill();
     onScore(100);
@@ -2911,7 +2941,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           group.rotation.set(0,0,e.fall*1.42);
           group.scale.set(1,1,1);
         }
-        if(e.grabTimer>=0.72){e.bodyState="grabMelting";e.grabTimer=0;}
+        if(e.grabTimer>=0.72){e.bodyState="grabMelting";e.grabTimer=0;setEnemyVersion(v=>v+1);}
         return;
       }
       if(e.bodyState==="grabMelting"){
@@ -3015,6 +3045,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           e.bodyState="grabMelting";
           e.grabTimer=0;
           e.fall=Math.PI/1.42;
+          setEnemyVersion(v=>v+1);
         }
         return;
       }
@@ -3031,6 +3062,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           e.bodyState="macheteMelting";
           e.grabTimer=0;
           addBloodPool(e.x,e.z,1.12);
+          setEnemyVersion(v=>v+1);
         }
         return;
       }
@@ -3068,9 +3100,15 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           group.scale.set(1+0.12*ease,Math.max(0.025,1-0.94*ease),1+0.12*ease);
         }
         if(e.grabTimer>=0.62){
-          e.bodyState="gone";
-          if(group)group.visible=false;
-          setEnemyVersion(v=>v+1);
+          if(characterMode==="ultra"){
+            e.bodyState="slimeMelting";
+            e.grabTimer=0;
+            setEnemyVersion(v=>v+1);
+          }else{
+            e.bodyState="gone";
+            if(group)group.visible=false;
+            setEnemyVersion(v=>v+1);
+          }
         }
         return;
       }
@@ -3124,6 +3162,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         }
         if(e.knocked<=0){
           e.bodyState="fallen";
+          e.grabTimer=0;
           e.vx=0;e.vz=0;
           addBloodPool(e.x,e.z,1.15);
           setEnemyVersion(v=>v+1);
@@ -3131,9 +3170,45 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         return;
       }
       if(e.bodyState==="fallen"){
-        if(group){
+        if(characterMode==="ultra"){
+          e.grabTimer+=dt;
+          if(group){
+            group.position.set(e.x,groundYAt(e.z)+0.16,e.z);
+            group.rotation.set(0,0,e.fall*1.5);
+            group.scale.set(1,1,1);
+          }
+          if(e.grabTimer>=0.62){
+            e.bodyState="slimeMelting";
+            e.grabTimer=0;
+            setEnemyVersion(v=>v+1);
+          }
+        }else if(group){
           group.position.set(e.x,groundYAt(e.z)+0.16,e.z);
           group.rotation.set(0,0,e.fall*1.5);
+        }
+        return;
+      }
+      if(e.bodyState==="slimeMelting"){
+        e.grabTimer+=dt;
+        const melt=THREE.MathUtils.clamp(e.grabTimer/1.35,0,1);
+        if(group){
+          group.position.set(e.x,groundYAt(e.z)+0.025+(1-melt)*0.075,e.z);
+          group.rotation.set(0,0,e.fall*1.5);
+          group.scale.set(1.08+0.18*melt,Math.max(0.012,1-melt),1.08+0.18*melt);
+          group.traverse(child=>{
+            if(!(child as THREE.Mesh).isMesh)return;
+            const mesh=child as THREE.Mesh;
+            const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+            materials.forEach(material=>{
+              const mat=material as THREE.MeshStandardMaterial;
+              if("opacity" in mat){mat.transparent=true;mat.opacity=1-melt;}
+            });
+          });
+        }
+        if(e.grabTimer>=1.35){
+          e.bodyState="gone";
+          if(group)group.visible=false;
+          setEnemyVersion(v=>v+1);
         }
         return;
       }
@@ -4000,6 +4075,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       {e.bodyState==="wallStuck"&&<mesh position={[0,0.95,-0.25]}><circleGeometry args={[1.05,16]}/><meshStandardMaterial color="#4a0911" roughness={0.35}/></mesh>}
     </group>)}
 
+
+    {characterMode==="ultra"&&enemies.current.filter(e=>e.bodyState==="slimeMelting"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting").map(e=>(
+      <UltraDeathSlime key={`ultra-slime-${e.id}`} x={e.x} z={e.z}/>
+    ))}
+
     {severedHeads.current.map((h)=><group key={`head-${h.id}`} ref={node=>{headGroups.current[h.id]=node;}} position={[h.x,h.y,h.z]}>
       <EnemyHeadMesh kind={h.kind}/>
       {h.stuck&&<mesh position={[0,0,-0.25]}><circleGeometry args={[0.62,14]}/><meshStandardMaterial color="#590811" roughness={0.32}/></mesh>}
@@ -4219,16 +4299,16 @@ export default function GameView({onScore,onKill,paused,onStageChange,graphicsQu
     onPointerMove={e=>{
       if(!isPhase3||paused)return;
       if(e.pointerType==="mouse"){
-        const sens=(tpsAimRef.current.ads?0.0024:0.0038)*mouseSensitivity;
+        const sens=(tpsAimRef.current.ads?0.0016:0.0024)*mouseSensitivity;
         if(document.pointerLockElement===viewportRef.current){
           tpsAimRef.current.yawDelta-=e.movementX*sens;
-          tpsAimRef.current.pitchDelta-=e.movementY*sens*0.75;
+          tpsAimRef.current.pitchDelta-=e.movementY*sens*0.68;
         }else{
           if(lastMouseRef.current){
             const dx=e.clientX-lastMouseRef.current.x;
             const dy=e.clientY-lastMouseRef.current.y;
             tpsAimRef.current.yawDelta-=dx*sens;
-            tpsAimRef.current.pitchDelta-=dy*sens*0.75;
+            tpsAimRef.current.pitchDelta-=dy*sens*0.68;
           }
           lastMouseRef.current={x:e.clientX,y:e.clientY};
         }
