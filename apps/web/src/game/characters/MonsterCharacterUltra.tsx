@@ -7,6 +7,14 @@ import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import MonsterProceduralCharacter, {
   type ProceduralMonsterKind,
 } from "./MonsterProceduralCharacter";
+import Monster01LowPolyCharacter from "./Monster01LowPolyCharacter";
+import Monster07LowPolyCharacter from "./Monster07LowPolyCharacter";
+import Monster08LowPolyCharacter from "./Monster08LowPolyCharacter";
+import Monster09LowPolyCharacter from "./Monster09LowPolyCharacter";
+import Monster10LowPolyCharacter from "./Monster10LowPolyCharacter";
+import Monster12LowPolyCharacter from "./Monster12LowPolyCharacter";
+import Boss1LowPolyCharacter from "./Boss1LowPolyCharacter";
+import Boss4LowPolyCharacter from "./Boss4LowPolyCharacter";
 
 const DEFAULT_MONSTER_GLB_URL = "/splatter-monstro12.glb";
 
@@ -286,6 +294,7 @@ type Props = {
   tailWhipTrigger?: number;
   spinning?: boolean;
   dashing?: boolean;
+  chainedPull?: boolean;
   onReady?: () => void;
 };
 
@@ -323,6 +332,7 @@ export default function MonsterCharacterUltra({
   tailWhipTrigger = 0,
   spinning = false,
   dashing = false,
+  chainedPull = false,
   onReady,
 }: Props) {
   const resolvedUrl = modelUrl || DEFAULT_MONSTER_GLB_URL;
@@ -880,16 +890,27 @@ export default function MonsterCharacterUltra({
 
     const isSlideDash = dashing && hasArticulatedTail;
 
+    const pullTime = t * 1.45;
+    const pullCycle = chainedPull ? Math.sin(pullTime) : 0;
+    const pullSide = chainedPull ? Math.sin(pullTime * 0.5) : 0;
+
     if (hips && restHips) {
       const bob = isLeglessFloater
         ? (0.22 + Math.sin(t * 1.6) * 0.08 + (isActuallyMoving ? Math.sin(walkT * 2.4) * 0.04 : 0)) * unitScale
         : isSlideDash
         ? -0.14 * unitScale
+        : chainedPull
+        ? (Math.abs(pullCycle) * 0.045) * unitScale
         : (isActuallyMoving ? Math.abs(Math.sin(walkT * 2)) * 0.045 : Math.sin(t * 0.6) * 0.012) * unitScale;
-      hips.position.set(restHips.pos.x, restHips.pos.y + bob, restHips.pos.z);
-      const hipPitch = isLeglessFloater ? (isActuallyMoving ? 0.12 : 0.04) : isSlideDash ? 0.12 : 0;
-      const hipYaw = (isSlideDash ? -0.22 : isActuallyMoving ? Math.sin(walkT) * 0.08 : 0) + tailWhipYaw * 0.72;
-      _tmpEuler.set(hipPitch, hipYaw, 0);
+      const pullFwd = chainedPull ? Math.max(0, pullCycle) * 0.18 * unitScale : 0;
+      hips.position.set(
+        restHips.pos.x + (chainedPull ? pullSide * 0.04 * unitScale : 0),
+        restHips.pos.y + bob,
+        restHips.pos.z + (sideYawRig ? 0 : pullFwd)
+      );
+      const hipPitch = isLeglessFloater ? (isActuallyMoving ? 0.12 : 0.04) : isSlideDash ? 0.12 : chainedPull ? 0.1 + pullCycle * 0.06 : 0;
+      const hipYaw = (isSlideDash ? -0.22 : chainedPull ? pullSide * 0.16 : isActuallyMoving ? Math.sin(walkT) * 0.08 : 0) + tailWhipYaw * 0.72;
+      _tmpEuler.set(hipPitch, hipYaw, chainedPull ? pullSide * 0.06 : 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       hips.quaternion.copy(restHips.quat).multiply(_tmpQuat);
     }
@@ -898,8 +919,8 @@ export default function MonsterCharacterUltra({
     const spine = bones["Spine"];
     const restSpine = boneRest["Spine"];
     if (spine && restSpine) {
-      const pitchForward = (isSlideDash ? 0.26 : isActuallyMoving ? 0.08 + Math.sin(walkT * 2) * 0.06 : Math.sin(t * 0.6) * 0.03) + attackPulse * 0.34;
-      const sway = isSlideDash ? 0.06 : isActuallyMoving ? Math.sin(walkT) * 0.11 : Math.sin(t * 0.6) * 0.04;
+      const pitchForward = (isSlideDash ? 0.26 : chainedPull ? 0.18 + Math.max(0, pullCycle) * 0.16 : isActuallyMoving ? 0.08 + Math.sin(walkT * 2) * 0.06 : Math.sin(t * 0.6) * 0.03) + attackPulse * 0.34;
+      const sway = isSlideDash ? 0.06 : chainedPull ? pullSide * 0.14 : isActuallyMoving ? Math.sin(walkT) * 0.11 : Math.sin(t * 0.6) * 0.04;
       _tmpEuler.set(
         sideYawRig ? sway : pitchForward,
         sway * 0.65 + tailWhipYaw * 0.24,
@@ -913,8 +934,8 @@ export default function MonsterCharacterUltra({
     const restSpine1 = boneRest["Spine1"];
     if (spine1 && restSpine1) {
       const phase = t - 0.45;
-      const sway = moving ? Math.sin(phase) * 0.12 : Math.sin(phase * 0.6) * 0.045;
-      const lunge = attackPulse * 0.16 + mouthSpinePitch;
+      const sway = chainedPull ? pullSide * 0.14 : moving ? Math.sin(phase) * 0.12 : Math.sin(phase * 0.6) * 0.045;
+      const lunge = attackPulse * 0.16 + mouthSpinePitch + (chainedPull ? Math.max(0, pullCycle) * 0.12 : 0);
       _tmpEuler.set(
         sideYawRig ? sway : lunge,
         -sway * 0.55,
@@ -1001,9 +1022,9 @@ export default function MonsterCharacterUltra({
       head.quaternion.copy(restHead.quat).multiply(_tmpQuat);
     }
 
-    const armSwing = spinning || isSlideDash ? 0 : isActuallyMoving ? Math.sin(walkT) * 0.30 : Math.sin(t * 0.6) * 0.10;
-    const spinSpread = spinning ? 0.55 : isSlideDash ? 0.32 : 0;
-    const dashArmBack = isSlideDash ? 0.42 : 0;
+    const armSwing = spinning || isSlideDash ? 0 : chainedPull ? Math.sin(pullTime) * 0.34 : isActuallyMoving ? Math.sin(walkT) * 0.30 : Math.sin(t * 0.6) * 0.10;
+    const spinSpread = spinning ? 0.55 : isSlideDash ? 0.32 : chainedPull ? 0.34 : 0;
+    const dashArmBack = isSlideDash ? 0.42 : chainedPull ? -0.35 : 0;
     if (lShoulder && restLShoulder) {
       _tmpEuler.set(-armSwing * 0.4 - handWindup * 0.18 - handSlash * 0.22 + dashArmBack * 0.35, handSlash * 0.06, 0.10 + attackPulse * 0.18 + handWindup * 0.14 + spinSpread * 0.65);
       _tmpQuat.setFromEuler(_tmpEuler);
@@ -1015,7 +1036,7 @@ export default function MonsterCharacterUltra({
       lArm.quaternion.copy(restLArm.quat).multiply(_tmpQuat);
     }
     if (lForeArm && restLForeArm) {
-      const lElbow = spinning ? -0.15 : isSlideDash ? -0.35 : -0.18 + (isActuallyMoving ? Math.cos(walkT) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
+      const lElbow = spinning ? -0.15 : isSlideDash ? -0.35 : chainedPull ? 0.16 + Math.sin(pullTime) * 0.18 : -0.18 + (isActuallyMoving ? Math.cos(walkT) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
       _tmpEuler.set(lElbow, 0, -handSlash * 0.10);
       _tmpQuat.setFromEuler(_tmpEuler);
       lForeArm.quaternion.copy(restLForeArm.quat).multiply(_tmpQuat);
@@ -1036,7 +1057,7 @@ export default function MonsterCharacterUltra({
       rArm.quaternion.copy(restRArm.quat).multiply(_tmpQuat);
     }
     if (rForeArm && restRForeArm) {
-      const rElbow = spinning ? -0.15 : isSlideDash ? -0.35 : -0.18 - (isActuallyMoving ? Math.cos(walkT) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
+      const rElbow = spinning ? -0.15 : isSlideDash ? -0.35 : chainedPull ? 0.16 - Math.sin(pullTime) * 0.18 : -0.18 - (isActuallyMoving ? Math.cos(walkT) * 0.12 : Math.sin(t * 0.6) * 0.04) - attackPulse * 0.24 - handWindup * 0.32 - handSlash * 0.22;
       _tmpEuler.set(rElbow, handSlash * 0.08, -handWindup * 0.06 + handSlash * 0.10);
       _tmpQuat.setFromEuler(_tmpEuler);
       rForeArm.quaternion.copy(restRForeArm.quat).multiply(_tmpQuat);
@@ -1141,6 +1162,162 @@ export default function MonsterCharacterUltra({
   });
 
   if (loadFailed) {
+    if (resolvedUrl === "/splatter-monstro01.glb") {
+      return (
+        <Monster01LowPolyCharacter
+          kind={toProceduralKind(kind)}
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+          chainedPull={chainedPull}
+        />
+      );
+    }
+    if (resolvedUrl === "/splatter-monstro07.glb") {
+      return (
+        <Monster07LowPolyCharacter
+          kind={toProceduralKind(kind)}
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+          chainedPull={chainedPull}
+        />
+      );
+    }
+    if (resolvedUrl === "/splatter-monstro08.glb") {
+      return (
+        <Monster08LowPolyCharacter
+          kind={toProceduralKind(kind)}
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+        />
+      );
+    }
+    if (resolvedUrl === "/splatter-monstro09.glb") {
+      return (
+        <Monster09LowPolyCharacter
+          kind={toProceduralKind(kind)}
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+        />
+      );
+    }
+    if (resolvedUrl === "/splatter-monstro10.glb") {
+      return (
+        <Monster10LowPolyCharacter
+          kind={toProceduralKind(kind)}
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+        />
+      );
+    }
+    if (resolvedUrl === DEFAULT_MONSTER_GLB_URL) {
+      return (
+        <Monster12LowPolyCharacter
+          kind={toProceduralKind(kind)}
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+        />
+      );
+    }
+    if (resolvedUrl === "/splatter-boss1.glb") {
+      return (
+        <Boss1LowPolyCharacter
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+          spinning={spinning}
+        />
+      );
+    }
+    if (resolvedUrl === "/splatter-boss4.glb") {
+      return (
+        <Boss4LowPolyCharacter
+          headless={headless}
+          missingArm={missingArm}
+          missingLeg={missingLeg}
+          brokenHead={brokenHead}
+          pinned={pinned}
+          dissolve={dissolve}
+          animation={animation}
+          moving={moving}
+          fallen={fallen}
+          attackPulse={attackPulse}
+          biteTrigger={biteTrigger}
+          spitTrigger={spitTrigger}
+          tailWhipTrigger={tailWhipTrigger}
+          spinning={spinning}
+          dashing={dashing}
+        />
+      );
+    }
     return (
       <MonsterProceduralCharacter
         kind={toProceduralKind(kind)}

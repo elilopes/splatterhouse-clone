@@ -4,8 +4,17 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import RickTaylorCharacter, { type RickMotion } from "./characters/RickTaylorCharacter";
 import { CORRIDOR_COVERS, CORRIDOR_DOORS, MansionCorridor3, getCorridorRoomAt, isPhase11Walkable } from "./MansionCorridor3";
-import { CEMETERY_HANGING_TREES, CaveBossArena, CaveSkullBoss, HauntedCemetery, MansionBasement, UndergroundDungeon, getCemeteryTreeAttachPoint } from "./AdditionalStages";
+import { CEMETERY_HANGING_TREES, CaveBossArena, HauntedCemetery, MansionBasement, UndergroundDungeon, getCemeteryTreeAttachPoint } from "./AdditionalStages";
+import DungeonPrisonCells, { PHASE5_PRISON_CELLS } from "./DungeonPrisonCells";
 import MonsterProceduralCharacter from "./characters/MonsterProceduralCharacter";
+import Monster01LowPolyCharacter from "./characters/Monster01LowPolyCharacter";
+import Monster07LowPolyCharacter from "./characters/Monster07LowPolyCharacter";
+import Monster08LowPolyCharacter from "./characters/Monster08LowPolyCharacter";
+import Monster09LowPolyCharacter from "./characters/Monster09LowPolyCharacter";
+import Monster10LowPolyCharacter from "./characters/Monster10LowPolyCharacter";
+import Monster12LowPolyCharacter from "./characters/Monster12LowPolyCharacter";
+import Boss1LowPolyCharacter from "./characters/Boss1LowPolyCharacter";
+import Boss4LowPolyCharacter from "./characters/Boss4LowPolyCharacter";
 import { loadDracoGLTF, precompileGLTFShaders } from "./characters/DracoGLTFLoader";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { AbandonedLaboratory, DoctorWestBoss } from "./AbandonedLaboratory";
@@ -39,6 +48,168 @@ function getUltraMonsterModelUrl(enemy: Pick<EnemyState, "id" | "kind" | "boss">
     return ULTRA_SPITTER_MODELS[Math.abs(enemy.id) % ULTRA_SPITTER_MODELS.length];
   }
   return ULTRA_MONSTER_MODELS[(Math.abs(enemy.id) + currentPhase) % ULTRA_MONSTER_MODELS.length];
+}
+
+function StandardProceduralMonster({
+  modelUrl,
+  kind,
+  headless,
+  missingArm,
+  missingLeg,
+  brokenHead,
+  pinned,
+  animation,
+  moving,
+  fallen,
+  dissolve,
+  attackPulse,
+  biteTrigger,
+  spitTrigger,
+}: {
+  modelUrl: string;
+  kind: EnemyKind;
+  headless: boolean;
+  missingArm: boolean;
+  missingLeg: boolean;
+  brokenHead: boolean;
+  pinned: boolean;
+  animation: number;
+  moving: boolean;
+  fallen: boolean;
+  dissolve: number;
+  attackPulse: number;
+  biteTrigger: number;
+  spitTrigger: number;
+}) {
+  if (modelUrl === "/splatter-monstro01.glb") {
+    return (
+      <Monster01LowPolyCharacter
+        kind={kind}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        dissolve={dissolve}
+        attackPulse={attackPulse}
+        biteTrigger={biteTrigger}
+        spitTrigger={spitTrigger}
+      />
+    );
+  }
+  if (modelUrl === "/splatter-monstro07.glb") {
+    return (
+      <Monster07LowPolyCharacter
+        kind={kind}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        dissolve={dissolve}
+        attackPulse={attackPulse}
+        biteTrigger={biteTrigger}
+        spitTrigger={spitTrigger}
+      />
+    );
+  }
+  if (modelUrl === "/splatter-monstro08.glb") {
+    return (
+      <Monster08LowPolyCharacter
+        kind={kind}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        dissolve={dissolve}
+        attackPulse={attackPulse}
+        biteTrigger={biteTrigger}
+        spitTrigger={spitTrigger}
+      />
+    );
+  }
+  if (modelUrl === "/splatter-monstro09.glb") {
+    return (
+      <Monster09LowPolyCharacter
+        kind={kind}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        dissolve={dissolve}
+        attackPulse={attackPulse}
+        biteTrigger={biteTrigger}
+        spitTrigger={spitTrigger}
+      />
+    );
+  }
+  if (modelUrl === "/splatter-monstro10.glb") {
+    return (
+      <Monster10LowPolyCharacter
+        kind={kind}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        dissolve={dissolve}
+        attackPulse={attackPulse}
+        biteTrigger={biteTrigger}
+        spitTrigger={spitTrigger}
+      />
+    );
+  }
+  if (modelUrl === "/splatter-monstro12.glb") {
+    return (
+      <Monster12LowPolyCharacter
+        kind={kind}
+        headless={headless}
+        missingArm={missingArm}
+        missingLeg={missingLeg}
+        brokenHead={brokenHead}
+        pinned={pinned}
+        animation={animation}
+        moving={moving}
+        fallen={fallen}
+        dissolve={dissolve}
+        attackPulse={attackPulse}
+        biteTrigger={biteTrigger}
+        spitTrigger={spitTrigger}
+      />
+    );
+  }
+  return (
+    <MonsterProceduralCharacter
+      kind={kind}
+      headless={headless}
+      missingArm={missingArm}
+      missingLeg={missingLeg}
+      brokenHead={brokenHead}
+      pinned={pinned}
+      animation={animation}
+      moving={moving}
+      fallen={fallen}
+      dissolve={dissolve}
+      attackPulse={attackPulse}
+    />
+  );
 }
 
 export type GraphicsQuality = "auto" | "standard" | "high" | "ultra";
@@ -753,6 +924,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
   const splashGroups=useRef<Record<number,THREE.Group|null>>({});
   const spitHitCooldown=useRef(0);
   const rickHitCooldown=useRef(0);
+  const phase5PrisonSpitTriggers=useRef<Record<string,number>>({});
+  const phase5PrisonSpitState=useRef<Record<string, { cooldown: number; spittingPair: boolean; pairTimer: number; secondFired: boolean }>>({});
+  const [phase5SpitVersion,setPhase5SpitVersion]=useState(0);
   const nextEffectId=useRef(1);
   const nextEnemyId=useRef(100);
   const triggeredWaves=useRef(new Set<number>());
@@ -927,6 +1101,21 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
 
   const CEMETERY_SLOPE_RAD=0.075;
   const groundYAt=(z:number,targetPhase:number=phase)=>(targetPhase===1||targetPhase===6||targetPhase===7?-z*Math.tan(CEMETERY_SLOPE_RAD)+0.02/Math.cos(CEMETERY_SLOPE_RAD):0);
+  const getPhase2RickFloorState=()=>{
+    const px=player.current?.position.x??0;
+    const pz=player.current?.position.z??0;
+    const stairX=Math.abs(px);
+    const onUpperGallery=upperDeckAccess.current&&pz>=-17.25&&pz<=-1.75&&stairX<=12.0;
+    const onStair=upperDeckAccess.current&&!onUpperGallery&&stairX<=2.95&&pz>=-2.45&&pz<=5.55;
+    return {onUpperGallery,onStair,onGround:!onUpperGallery&&!onStair};
+  };
+  const canPhase2InteractWithEnemy=(e:EnemyState)=>{
+    if(phase!==2)return true;
+    const {onUpperGallery,onStair}=getPhase2RickFloorState();
+    if(onStair)return true;
+    const enemyOnUpperFloor=e.y>=2.2;
+    return onUpperGallery?enemyOnUpperFloor:!enemyOnUpperFloor;
+  };
 
   const placeThrowableProps=(positions:Array<{kind:ThrowableKind;x:number;z:number}>,targetPhase:number=phase)=>{
     throwableItems.current=positions.map((p)=>({id:nextEffectId.current++,kind:p.kind,x:p.x,y:groundYAt(p.z,targetPhase)+0.32,z:p.z,vx:0,vy:0,vz:0,rotation:Math.random()*Math.PI,held:false,thrown:false,age:0}));
@@ -1215,6 +1404,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     player.current.position.set(-30,0,0);player.current.rotation.set(0,-Math.PI/2,0);player.current.visible=true;
     attackDirection.current={x:1,z:0};facing.current=1;
     enemies.current=[];severedHeads.current=[];bloodPools.current=[];effects.current=[];tracers.current=[];spitProjectiles.current=[];spitSplashes.current=[];
+    phase5PrisonSpitTriggers.current={};
+    phase5PrisonSpitState.current={};
     placeThrowableProps([{kind:"bone",x:-23,z:0.4},{kind:"stone",x:-8,z:-0.45},{kind:"crate",x:7,z:0.45},{kind:"bone",x:27,z:-0.4},{kind:"stone",x:48,z:0.35}],5);
     const wave:[number,EnemyKind][]=[[-15,"crawler"],[-4,"brute"],[10,"spitter"],[24,"crawler"],[39,"brute"]];
     wave.forEach((p,i)=>enemies.current.push(makeEnemy(nextEnemyId.current++,p[0],i%2?2.6:-2.6,p[1],i*1.1,true)));
@@ -1780,6 +1971,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     for(const e of enemies.current){
       if(!e.alive)continue;
       if(phase===1&&e.id<=14&&!initialEnemiesVisible)continue;
+      if(!canPhase2InteractWithEnemy(e))continue;
       const dx=e.x-px,dz=e.z-pz;
       const d=Math.hypot(dx,dz);
       const targetReach=(phase===7||phase===8)&&e.boss?effectiveRange+0.75:effectiveRange;
@@ -2635,7 +2827,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       const sx=escorraoVel.current.x, sz=escorraoVel.current.z;
       const fallDir=sx||sz||facing.current;
       for(const e of enemies.current){
-        if(!e.alive||escorraoHitIds.current.has(e.id))continue;
+        if(!e.alive||escorraoHitIds.current.has(e.id)||!canPhase2InteractWithEnemy(e))continue;
         const dist=Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z);
         if(dist>2.35)continue;
         escorraoHitIds.current.add(e.id);
@@ -2663,7 +2855,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       const fx=attackDirection.current.x, fz=attackDirection.current.z;
       const fallDir=fx||fz||facing.current;
       for(const e of enemies.current){
-        if(!e.alive||jumpKickHitIds.current.has(e.id))continue;
+        if(!e.alive||jumpKickHitIds.current.has(e.id)||!canPhase2InteractWithEnemy(e))continue;
         const dxE=e.x-player.current.position.x, dzE=e.z-player.current.position.z;
         const dist=Math.hypot(dxE,dzE);
         const forward=dxE*fx+dzE*fz;
@@ -2684,7 +2876,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }
       if(hits)setEnemyVersion(v=>v+1);
     }
-    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;tpsDodgeVelRef.current={x:0,z:0};motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;if(monstersReady)for(const e of enemies.current){if(!e.alive||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;if(e.boss&&(phase===7||phase===8)&&e.health>10){e.health-=10;onBossHealth(e.health,100);e.knocked=0.35;spawnGore(e.x,groundYAt(e.z)+0.8,e.z,16,4.8);}else{if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}}if(count)setEnemyVersion(v=>v+1);}}}
+    if(!grounded.current){const jumpGravity=specialJumpActive.current?5.2:16.5;motion.current.jumpHeight=Math.max(0,motion.current.jumpHeight+jumpVelocity.current*dt);jumpVelocity.current-=jumpGravity*dt;if(specialJumpActive.current&&jumpVelocity.current<=0.65)motion.current.superJumpTuck=true;if(motion.current.jumpHeight<=0){motion.current.jumpHeight=0;jumpVelocity.current=0;grounded.current=true;tpsDodgeVelRef.current={x:0,z:0};motion.current.superJumpTuck=false;jumpKickHitIds.current.clear();if(motion.current.specialMove==="jumpKick"){motion.current.specialMove=null;motion.current.attackTime=0;}if(specialJumpActive.current){specialJumpActive.current=false;specialJumpVel.current={x:0,z:0};motion.current.specialMove="impact";motion.current.slideTime=0.25;let count=0;if(monstersReady)for(const e of enemies.current){if(!e.alive||!canPhase2InteractWithEnemy(e)||Math.hypot(e.x-player.current.position.x,e.z-player.current.position.z)>1.25)continue;count++;if(e.boss&&(phase===7||phase===8)&&e.health>10){e.health-=10;onBossHealth(e.health,100);e.knocked=0.35;spawnGore(e.x,groundYAt(e.z)+0.8,e.z,16,4.8);}else{if(e.boss)onBossHealth(0,100);e.alive=false;e.health=0;e.bodyState="falling";e.knocked=0.65;e.vx=attackDirection.current.x*1.1;e.vz=attackDirection.current.z*1.1;e.vy=0;addBloodPool(e.x,e.z,1.15);spawnGore(e.x,0.22,e.z,26,5.8);onKill();onScore(100);}}if(count)setEnemyVersion(v=>v+1);}}}
     if(pipeCombo.current){
       const combo=pipeCombo.current;
       combo.elapsed+=dt;
@@ -3162,8 +3354,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.vx*=Math.max(0,1-dt*4.5);
         e.vz*=Math.max(0,1-dt*4.5);
         const progress=1-e.knocked/0.65;
+        const fallenFloorY=phase===2?e.y:groundYAt(e.z);
         if(group){
-          group.position.set(e.x,groundYAt(e.z)+Math.max(0.16,Math.sin(progress*Math.PI)*0.22),e.z);
+          group.position.set(e.x,fallenFloorY+Math.max(0.16,Math.sin(progress*Math.PI)*0.22),e.z);
           group.rotation.z=e.fall*Math.min(1,progress*1.35)*1.5;
         }
         if(e.knocked<=0){
@@ -3176,10 +3369,11 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         return;
       }
       if(e.bodyState==="fallen"){
+        const fallenFloorY=phase===2?e.y:groundYAt(e.z);
         if(characterMode==="ultra"){
           e.grabTimer+=dt;
           if(group){
-            group.position.set(e.x,groundYAt(e.z)+0.16,e.z);
+            group.position.set(e.x,fallenFloorY+0.16,e.z);
             group.rotation.set(0,0,e.fall*1.5);
             group.scale.set(1,1,1);
           }
@@ -3189,7 +3383,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             setEnemyVersion(v=>v+1);
           }
         }else if(group){
-          group.position.set(e.x,groundYAt(e.z)+0.16,e.z);
+          group.position.set(e.x,fallenFloorY+0.16,e.z);
           group.rotation.set(0,0,e.fall*1.5);
         }
         return;
@@ -3197,8 +3391,9 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       if(e.bodyState==="slimeMelting"){
         e.grabTimer+=dt;
         const melt=THREE.MathUtils.clamp(e.grabTimer/1.35,0,1);
+        const meltFloorY=phase===2?e.y:groundYAt(e.z);
         if(group){
-          group.position.set(e.x,groundYAt(e.z)+0.025+(1-melt)*0.075,e.z);
+          group.position.set(e.x,meltFloorY+0.025+(1-melt)*0.075,e.z);
           group.rotation.set(0,0,e.fall*1.5);
           group.scale.set(1.08+0.18*melt,1,1.08+0.18*melt);
           group.traverse(child=>{
@@ -3235,12 +3430,13 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.knocked=Math.max(0,e.knocked-dt);e.x+=e.vx*dt;e.z+=e.vz*dt;
         e.vx*=Math.max(0,1-dt*3.8);e.vz*=Math.max(0,1-dt*3.8);
         const progress=1-e.knocked/1.25;
+        const knockedFloorY=phase===2?e.y:groundYAt(e.z);
         if(e.boss){
           group.rotation.z=e.fall*Math.sin(progress*Math.PI)*0.22;
-          group.position.y=groundYAt(e.z);
+          group.position.y=knockedFloorY;
         }else{
           group.rotation.z=e.fall*Math.min(1,progress*1.8)*1.48;
-          group.position.y=groundYAt(e.z)+Math.max(0.035,Math.sin(progress*Math.PI)*0.16);
+          group.position.y=knockedFloorY+Math.max(0.035,Math.sin(progress*Math.PI)*0.16);
         }
         if(e.knocked<=0&&e.health<=0)kill(e);
       }else{
@@ -3385,7 +3581,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           }
         }
         const logLift=phase===9?getForestEnemyLogLift(e.x,e.z):0;
-        group.position.y=groundYAt(e.z)+logLift+(e.dashTimer>0?0:e.kind==="crawler"?Math.abs(Math.sin(e.animation))*0.035:Math.sin(e.animation*2)*0.025);
+        const enemyBaseY=phase===2?e.y:groundYAt(e.z);
+        group.position.y=enemyBaseY+logLift+(e.dashTimer>0?0:e.kind==="crawler"?Math.abs(Math.sin(e.animation))*0.035:Math.sin(e.animation*2)*0.025);
       }
       // Spitters guard the mansion entrance in Phase 1, fire down the hallway/trail in Phases 3, 9 and 11, and the Bosses spit slime balls in Phases 7 and 8.
       if(((phase===1&&e.kind==="spitter"&&e.x>=52.5)||((phase===3||phase===11)&&e.kind==="spitter"&&(Math.abs(e.x)<6.1||phase===11))||(phase===9&&e.kind==="spitter"&&Math.abs(e.x-getForestTrailCenterX(e.z))<FOREST_TRAIL_HALF_WIDTH+1.2)||(phase===10&&e.kind==="spitter")||((phase===7||phase===8)&&e.boss&&e.spinTimer<=0&&e.dashTimer<=0))&&e.activated&&e.spitCooldown<=0){
@@ -3411,6 +3608,58 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
           e.spitTrigger+=1;
           setEnemyVersion(v=>v+1);
         }
+      }
+      if(phase===5&&player.current){
+        let prisonSpitTriggered=false;
+        for(const cell of PHASE5_PRISON_CELLS){
+          let st=phase5PrisonSpitState.current[cell.id];
+          if(!st){
+            st={cooldown:0,spittingPair:false,pairTimer:0,secondFired:false};
+            phase5PrisonSpitState.current[cell.id]=st;
+          }
+          st.cooldown=Math.max(0,st.cooldown-dt);
+          if(st.spittingPair){
+            st.pairTimer-=dt;
+            if(!st.secondFired&&st.pairTimer<=0){
+              st.secondFired=true;
+              st.spittingPair=false;
+              st.cooldown=15.0;
+              phase5PrisonSpitTriggers.current[cell.id]=(phase5PrisonSpitTriggers.current[cell.id]||0)+1;
+              prisonSpitTriggered=true;
+              const flight=0.76;
+              const startX=cell.x;
+              const startY=1.52;
+              const startZ=-6.1;
+              const targetX=THREE.MathUtils.clamp(px,cell.x-4.2,cell.x+4.2);
+              const targetZ=THREE.MathUtils.clamp(pz,-5.8,5.2);
+              const targetY=groundYAt(targetZ)+0.08;
+              spitProjectiles.current.push({
+                id:nextEffectId.current++,x:startX,y:startY,z:startZ,
+                vx:(targetX-startX)/flight,vy:(targetY-startY+4.9*flight*flight)/flight,
+                vz:(targetZ-startZ)/flight,age:0
+              });
+            }
+          }else if(st.cooldown<=0&&Math.abs(px-cell.x)<=11.5&&Math.abs(pz-cell.z)<=10.0){
+            st.secondFired=false;
+            st.spittingPair=true;
+            st.pairTimer=0.52;
+            phase5PrisonSpitTriggers.current[cell.id]=(phase5PrisonSpitTriggers.current[cell.id]||0)+1;
+            prisonSpitTriggered=true;
+            const flight=0.76;
+            const startX=cell.x;
+            const startY=1.52;
+            const startZ=-6.1;
+            const targetX=THREE.MathUtils.clamp(px,cell.x-4.2,cell.x+4.2);
+            const targetZ=THREE.MathUtils.clamp(pz,-5.8,5.2);
+            const targetY=groundYAt(targetZ)+0.08;
+            spitProjectiles.current.push({
+              id:nextEffectId.current++,x:startX,y:startY,z:startZ,
+              vx:(targetX-startX)/flight,vy:(targetY-startY+4.9*flight*flight)/flight,
+              vz:(targetZ-startZ)/flight,age:0
+            });
+          }
+        }
+        if(prisonSpitTriggered)setPhase5SpitVersion(v=>v+1);
       }
       if(phase===10){
         e.x=THREE.MathUtils.clamp(e.x,-MAZE_ROOM_HALF_X+0.3,MAZE_ROOM_HALF_X-0.3);
@@ -3449,7 +3698,8 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         e.x=THREE.MathUtils.clamp(e.x,-15.5,15.5);e.z=THREE.MathUtils.clamp(e.z,-19.5,25.5);
       }
       group.position.x=e.x;group.position.z=e.z;
-      const contactDistance=player.current?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
+      const canReachPlayerVertically=canPhase2InteractWithEnemy(e);
+      const contactDistance=player.current&&canReachPlayerVertically?Math.hypot(player.current.position.x-e.x,player.current.position.z-e.z):Infinity;
       const contactReach=(phase===7||phase===8)&&e.boss?(e.spinTimer>0?2.65:1.75):1.12;
       const attackTriggerReach=(phase===7||phase===8)&&e.boss?3.1:1.95;
       if(e.alive&&e.activated&&e.bodyState==="alive"&&e.knocked<=0&&e.dashTimer<=0&&e.biteCooldown<=0&&contactDistance<attackTriggerReach){
@@ -3473,11 +3723,19 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
             const pnz=player.current.position.z+pushZ/pushLength*0.48;
             if(isPhase11Walkable(pnx,player.current.position.z,openedCorridorDoors.current))player.current.position.x=pnx;
             if(isPhase11Walkable(player.current.position.x,pnz,openedCorridorDoors.current))player.current.position.z=pnz;
+          }else if(phase===2){
+            const {onUpperGallery:pushOnUpper,onStair:pushOnStair}=getPhase2RickFloorState();
+            const minX=pushOnStair?-2.85:pushOnUpper?-11.9:-15.1;
+            const maxX=pushOnStair?2.85:pushOnUpper?11.9:15.1;
+            const minZ=-17.25;
+            const maxZ=pushOnUpper?-1.75:pushOnStair?5.55:28.4;
+            player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+pushX/pushLength*0.48,minX,maxX);
+            player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,minZ,maxZ);
           }else{
-            const minX=phase===10?-MAZE_ROOM_HALF_X:phase===3?-5.95:phase===1||phase===5||phase===6||phase===8?-32.0:phase===7?-21.5:phase===2?-15.1:-15.5;
-            const maxX=phase===10?MAZE_ROOM_HALF_X:phase===3?5.95:phase===1||phase===5||phase===6||phase===8?65.0:phase===7?21.5:phase===2?15.1:15.5;
-            const minZ=phase===10?MAZE_ROOM_MIN_Z:phase===3?-38.2:phase===2||phase===4?-19.5:phase===7?-8.2:phase===5||phase===8?-6.8:-5.35;
-            const maxZ=phase===10?MAZE_ROOM_MAX_Z:phase===3?29.1:phase===2||phase===4?25.5:phase===7?8.2:phase===5||phase===8?6.8:5.35;
+            const minX=phase===10?-MAZE_ROOM_HALF_X:phase===3?-5.95:phase===1||phase===5||phase===6||phase===8?-32.0:phase===7?-21.5:-15.5;
+            const maxX=phase===10?MAZE_ROOM_HALF_X:phase===3?5.95:phase===1||phase===5||phase===6||phase===8?65.0:phase===7?21.5:15.5;
+            const minZ=phase===10?MAZE_ROOM_MIN_Z:phase===3?-38.2:phase===4?-19.5:phase===7?-8.2:phase===5||phase===8?-6.8:-5.35;
+            const maxZ=phase===10?MAZE_ROOM_MAX_Z:phase===3?29.1:phase===4?25.5:phase===7?8.2:phase===5||phase===8?6.8:5.35;
             player.current.position.x=THREE.MathUtils.clamp(player.current.position.x+pushX/pushLength*0.48,minX,maxX);
             player.current.position.z=THREE.MathUtils.clamp(player.current.position.z+pushZ/pushLength*0.48,minZ,maxZ);
           }
@@ -3539,7 +3797,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       projectile.z+=projectile.vz*dt;
       projectile.vy-=9.8*dt;
       const projFloor=groundYAt(projectile.z)+0.08;
-      const playerFloor=player.current?groundYAt(player.current.position.z):0;
+      const playerFloor=player.current?(phase===2?player.current.position.y:groundYAt(player.current.position.z)):0;
       if(spitHitCooldown.current<=0&&rickHitCooldown.current<=0&&player.current&&projectile.y<playerFloor+(motion.current.crouch?0.72:1.35)+motion.current.jumpHeight&&projectile.y>=playerFloor+motion.current.jumpHeight&&Math.hypot(projectile.x-player.current.position.x,projectile.z-player.current.position.z)<0.68){
         const hitX=player.current.position.x-projectile.x;
         const hitZ=player.current.position.z-projectile.z;
@@ -3595,7 +3853,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         const spread=(1+Math.min(1,splash.age*3)*0.55)*fadeScale;
         mesh.scale.set(spread,0.22*fadeScale,spread);
       }
-      if(rickHitCooldown.current<=0&&player.current&&motion.current.jumpHeight<0.35&&Math.hypot(splash.x-player.current.position.x,splash.z-player.current.position.z)<0.72){
+      if(rickHitCooldown.current<=0&&player.current&&(phase!==2||!getPhase2RickFloorState().onUpperGallery&&player.current.position.y<0.45)&&motion.current.jumpHeight<0.35&&Math.hypot(splash.x-player.current.position.x,splash.z-player.current.position.z)<0.72){
         damageRick();
       }
     });
@@ -3612,12 +3870,16 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
       }else if(item.thrown){
         item.age+=dt;item.x+=item.vx*dt;item.y+=item.vy*dt;item.z+=item.vz*dt;
         item.vy-=10.5*dt;item.vx*=Math.max(0,1-dt*0.12);item.vz*=Math.max(0,1-dt*0.12);
-        const hit=monstersReady?enemies.current.find(e=>e.alive&&Math.hypot(e.x-item.x,e.z-item.z)<((phase===7||phase===8)&&e.boss?1.85:e.boss?1.45:0.82)&&item.y<groundYAt(e.z)+((phase===7||phase===8)&&e.boss?5.1:e.boss?3.8:2.15)):undefined;
+        const hit=monstersReady?enemies.current.find(e=>{
+          if(!e.alive)return false;
+          const eFloor=phase===2?e.y:groundYAt(e.z);
+          return Math.hypot(e.x-item.x,e.z-item.z)<((phase===7||phase===8)&&e.boss?1.85:e.boss?1.45:0.82)&&item.y>=eFloor-0.35&&item.y<eFloor+((phase===7||phase===8)&&e.boss?5.1:e.boss?3.8:2.15);
+        }):undefined;
         if(hit){
           if(hit.boss){hit.health=Math.max(0,hit.health-(phase===7||phase===8?10:1));onBossHealth(hit.health,100);}
           else hit.health-=hit.kind==="brute"?1:2;
           hit.vx=item.vx*0.38;hit.vz=item.vz*0.38;hit.vy=2.1;hit.knocked=hit.boss?0.35:0.75;
-          spawnGore(hit.x,groundYAt(hit.z)+0.9,hit.z,10,3.8);
+          spawnGore(hit.x,(phase===2?hit.y:groundYAt(hit.z))+0.9,hit.z,10,3.8);
           if(hit.health<=0){if(hit.boss)onBossHealth(0,100);hit.alive=false;hit.bodyState="falling";addBloodPool(hit.x,hit.z,hit.boss?1.2:0.9);onKill();onScore(100);}
           item.thrown=false;item.age=99;throwableChanged=true;setEnemyVersion(v=>v+1);
         }else{const itemFloor=groundYAt(item.z)+0.18;if(item.y<=itemFloor){item.y=itemFloor;item.vy=0;item.vx*=0.25;item.vz*=0.25;if(item.age>0.8){item.thrown=false;item.age=99;}}}
@@ -4039,7 +4301,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
         <meshBasicMaterial color="#ffd166" transparent opacity={0.42} depthWrite={false}/>
       </mesh>
     </>}
-    {phase===1?<><Exterior/><MansionEntranceArch/></>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3||phase===11?<MansionCorridor3 openedDoorsRef={openedCorridorDoors} darkMode={phase===11}/>:phase===4?<MansionBasement/>:phase===5?<UndergroundDungeon/>:phase===6?<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>:phase===7?<CaveBossArena/>:phase===9?<ForestTrail9/>:phase===10?<MansionMaze10 roomId={mazeRoomId} portalsVisible={mazeRoomCleared}/>:<AbandonedLaboratory/>}
+    {phase===1?<><Exterior/><MansionEntranceArch/></>:phase===2?<MansionRoom player={player} secretGardenOpen={secretGardenOpen.current} brokenHallFurniture={brokenHallFurniture.current}/>:phase===3||phase===11?<MansionCorridor3 openedDoorsRef={openedCorridorDoors} darkMode={phase===11}/>:phase===4?<MansionBasement/>:phase===5?<><UndergroundDungeon/><DungeonPrisonCells characterMode={characterMode} spitTriggers={phase5PrisonSpitTriggers.current}/></>:phase===6?<HauntedCemetery destroyedGraves={destroyedGraves.current} fallenMonsters={fallenTreeMonsters}/>:phase===7?<CaveBossArena/>:phase===9?<ForestTrail9/>:phase===10?<MansionMaze10 roomId={mazeRoomId} portalsVisible={mazeRoomCleared}/>:<AbandonedLaboratory/>}
     <mesh ref={clickMoveMarkerRef} rotation={[-Math.PI/2,0,0]} visible={false}>
       <ringGeometry args={[0.24,0.4,24]}/>
       <meshBasicMaterial color="#ffd166" transparent opacity={0.85} side={THREE.DoubleSide}/>
@@ -4072,7 +4334,7 @@ function World({onScore,onKill,paused,onStageChange,initialStage=1,onPhase3Clear
     ))}
 
     {(characterMode!=="ultra"||phase===7||ultraMonstersReady)&&enemies.current.map((e)=>(e.alive||e.bodyState!=="alive")&&(phase!==1||e.id>14||initialEnemiesVisible)&&<group key={e.id} ref={node=>{enemyGroups.current[e.id]=node;}} position={[e.x,e.y,e.z]} rotation={e.bodyState==="treeDrop"?[0,0,e.stickRot]:undefined} scale={e.boss?(phase===7?1.794:phase===8?1.38:2.15):1}>
-      {phase===8&&e.boss?<Suspense fallback={<DoctorWestBoss animation={e.animation} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"}/>}><MonsterCharacterUltra kind="brute" modelUrl="/splatter-boss1.glb" headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} spinning={e.spinTimer>0}/></Suspense>:phase===8?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} modelUrl={getUltraMonsterModelUrl(e,phase)} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>):phase===7&&e.boss?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind="brute" modelUrl="/splatter-boss4.glb" headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} tailWhipTrigger={e.tailWhipTrigger} spinning={e.spinTimer>0} dashing={e.dashTimer>0} onReady={()=>{bossUltraReadyRef.current=true;}}/></Suspense>:<CaveSkullBoss hurt={e.health<60} spinning={e.spinTimer>0}/>):characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} modelUrl={getUltraMonsterModelUrl(e,phase)} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<MonsterProceduralCharacter kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0}/>}
+      {phase===8&&e.boss?(characterMode==="ultra"?<Suspense fallback={<DoctorWestBoss animation={e.animation} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"}/>}><MonsterCharacterUltra kind="brute" modelUrl="/splatter-boss1.glb" headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} spinning={e.spinTimer>0}/></Suspense>:<Boss1LowPolyCharacter hurt={e.health<60} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} spinning={e.spinTimer>0}/>):phase===8?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} modelUrl={getUltraMonsterModelUrl(e,phase)} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<StandardProceduralMonster modelUrl={getUltraMonsterModelUrl(e,phase)} kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting"?THREE.MathUtils.clamp(e.grabTimer/1.05,0,1):e.bodyState==="macheteMelting"?THREE.MathUtils.clamp(e.grabTimer/0.92,0,1):e.bodyState==="slimeMelting"?THREE.MathUtils.clamp(e.grabTimer/1.35,0,1):0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/>):phase===7&&e.boss?(characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind="brute" modelUrl="/splatter-boss4.glb" headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} tailWhipTrigger={e.tailWhipTrigger} spinning={e.spinTimer>0} dashing={e.dashTimer>0} onReady={()=>{bossUltraReadyRef.current=true;}}/></Suspense>:<Boss4LowPolyCharacter hurt={e.health<60} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger} tailWhipTrigger={e.tailWhipTrigger} spinning={e.spinTimer>0} dashing={e.dashTimer>0}/>):characterMode==="ultra"?<Suspense fallback={null}><MonsterCharacterUltra kind={e.kind} modelUrl={getUltraMonsterModelUrl(e,phase)} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/></Suspense>:<StandardProceduralMonster modelUrl={getUltraMonsterModelUrl(e,phase)} kind={e.kind} headless={e.headless} missingArm={e.severedArm} missingLeg={e.bodyState==="wallStuck"} brokenHead={e.bodyState==="wallStuck"} pinned={e.bodyState==="wallStuck"} animation={e.animation} moving={e.alive&&(e.activated||Math.abs(e.vx)>0.08||Math.abs(e.vz)>0.08)} fallen={e.bodyState==="fallen"||e.bodyState==="grabFallen"||e.bodyState==="grabInvertFallen"||e.bodyState==="macheteFalling"||e.bodyState==="grabMelting"||e.bodyState==="macheteMelting"||e.bodyState==="slimeMelting"} dissolve={e.bodyState==="grabMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.05,0,1) : e.bodyState==="macheteMelting" ? THREE.MathUtils.clamp(e.grabTimer/0.92,0,1) : e.bodyState==="slimeMelting" ? THREE.MathUtils.clamp(e.grabTimer/1.35,0,1) : 0} attackPulse={e.knocked>0?THREE.MathUtils.clamp(e.knocked/0.65,0,1):e.bodyState==="grabLift"||e.bodyState==="grabThrown"||e.bodyState==="grabInvertLift"||e.bodyState==="grabInvertSlam"||e.bodyState==="wallFlying"?1:0} biteTrigger={e.biteTrigger} spitTrigger={e.spitTrigger}/>}
       {e.boss&&phase!==7&&phase!==8&&<group>
         <mesh position={[-0.42,0.52,0.2]} rotation={[0.2,0.3,0.4]}><boxGeometry args={[0.34,0.42,0.3]}/><meshStandardMaterial color="#6b4842" roughness={0.9}/></mesh>
         <mesh position={[0.46,0.78,-0.08]} rotation={[0.4,0.1,-0.3]}><boxGeometry args={[0.28,0.5,0.26]}/><meshStandardMaterial color="#8a6251" roughness={0.9}/></mesh>
